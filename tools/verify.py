@@ -217,9 +217,12 @@ CORE = [
     case("data-page-blocks", "DataPage", "C6000_DATA_PAGE_OK", None, ["blocks"], analysis=True),
     case("switch-cases-past-function", "SwitchCasesPastFunction", "C6000_SWITCH_CASES_PAST_FUNCTION_OK", None, analysis=True),
     case("tail-jump-stub", "TailJumpStub", "C6000_TAIL_JUMP_STUB_OK", None, analysis=True),
+    case("coff-exec", "CoffExec", "C6000_COFF_EXEC_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
+# Imported with Ghidra's COFF loader and no language, so the loader opinion must pick it.
+COFF = {"coff-exec"}
 GZF = {"upgrade-v1"}
 # Raw images loaded elsewhere than 0x1000.
 LOAD_BASE = {"device-map-c6747": "0x11800000"}
@@ -388,11 +391,12 @@ def main():
                      *(directory / m for m in manifests), *(["be"] if endian == "be" else [])],
                     directory / "generate.log", local_env, args.timeout)
                 loader = (["ElfLoader"] if fixture in ELF else ["GzfLoader"] if fixture in GZF
+                          else ["CoffLoader"] if fixture in COFF
                           else ["BinaryLoader", "-loader-baseAddr", LOAD_BASE.get(fixture, "0x1000")])
                 command = [install / "support/analyzeHeadless", project, f"case-{index}",
                            "-import", image, "-loader", *loader,
-                           # A packed program carries its own language.
-                           *([] if fixture in GZF else ["-processor", f"C6000:{endian.upper()}:32:{variant}", "-cspec", "default"]),
+                           # A packed program carries its own language; the COFF header selects one.
+                           *([] if fixture in GZF | COFF else ["-processor", f"C6000:{endian.upper()}:32:{variant}", "-cspec", "default"]),
                            "-scriptPath", ROOT / "ghidra_scripts", "-deleteProject"]
                 if not analysis:
                     command += ["-noanalysis"]
