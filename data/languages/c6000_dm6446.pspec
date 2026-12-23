@@ -1,0 +1,306 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- TMS320DM6446 DSP subsystem (C64x+, little endian): c6000.pspec plus the device's
+     memory map and the registers whose addresses these documents give:
+       blocks, CACHE_*:  SPRS283 (DM6446 data manual) Tables 2-2, 2-3 and 2-4
+       INTC_*:           SPRS565D (C6743) Table 6-8, same megamodule controller; INTMUX1-3
+                         from TI DSP/BIOS 5.42 gbl.h62
+       PDC_PDCCMD:       TI DSP/BIOS 5.42
+       TIMER*:           SPRUE26 Table 11
+       PLLC*:            SPRUE14C Tables 6-3 and 6-4
+       SYSTEM_INTGEN:    TI DSP/BIOS Link 1.65 (DM6446GEM)
+     Keep the shared part in step with c6000.pspec. DDR2 at 0x80000000 is left to the
+     loader: a program's own sections live there. -->
+<processor_spec>
+  <programcounter register="PC"/>
+  <!-- Internal decode and scheduler state stays out of normal Listing assumptions.
+       Ghidra's Display Hidden Registers option still exposes it for diagnostics. -->
+  <register_data>
+    <register name="contextreg" hidden="true"/>
+    <register name="c_is16" hidden="true"/>
+    <register name="c_rs" hidden="true"/>
+    <register name="c_dsz" hidden="true"/>
+    <register name="c_sat" hidden="true"/>
+    <register name="c_br" hidden="true"/>
+    <register name="c_prot" hidden="true"/>
+    <register name="c_isheader" hidden="true"/>
+    <register name="c_branch_terminal" hidden="true"/>
+    <register name="c_pfollow" hidden="true"/>
+    <register name="c_flow_delay" hidden="true"/>
+    <register name="c_schedule_entry" hidden="true"/>
+    <register name="c_hdrpkt" hidden="true"/>
+    <register name="C6000_PIPE_RET" hidden="true"/>
+    <register name="C6000_PIPE_ILC" hidden="true"/>
+    <register name="C6000_PIPE_RILC" hidden="true"/>
+    <register name="c_staged" hidden="true"/>
+    <register name="c_defer" hidden="true"/>
+    <register name="c_defer_pair" hidden="true"/>
+    <register name="c_defer_reg" hidden="true"/>
+    <register name="c_cm1" hidden="true"/>
+    <register name="c_cm1_reg" hidden="true"/>
+    <register name="c_cm2" hidden="true"/>
+    <register name="c_cm2_reg" hidden="true"/>
+    <register name="c_inert" hidden="true"/>
+    <register name="c_inert_wrap" hidden="true"/>
+    <register name="c_latch_t" hidden="true"/>
+    <register name="c_land1" hidden="true"/>
+    <register name="c_land1_ind" hidden="true"/>
+    <register name="c_land1_t" hidden="true"/>
+    <register name="c_land1_disp" hidden="true"/>
+    <register name="c_land1_sure" hidden="true"/>
+    <register name="C6000_LANDED" hidden="true"/>
+    <register name="c_land2_sure" hidden="true"/>
+    <register name="c_land2" hidden="true"/>
+    <register name="c_land2_ind" hidden="true"/>
+    <register name="c_land2_t" hidden="true"/>
+    <register name="c_land2_disp" hidden="true"/>
+    <register name="C6000_STAGE_OLD" hidden="true"/>
+    <register name="C6000_STAGE_OLD2" hidden="true"/>
+    <register name="C6000_LATCH_T0" hidden="true"/>
+    <register name="C6000_LATCH_T1" hidden="true"/>
+    <register name="C6000_LATCH_T2" hidden="true"/>
+    <register name="C6000_LATCH_T3" hidden="true"/>
+    <register name="C6000_LATCH_T4" hidden="true"/>
+    <register name="C6000_LATCH_T5" hidden="true"/>
+    <register name="C6000_LATCH_T6" hidden="true"/>
+    <register name="C6000_LATCH_T7" hidden="true"/>
+    <register name="C6000_LATCH_PC0" hidden="true"/>
+    <register name="C6000_LATCH_PC1" hidden="true"/>
+    <register name="C6000_LATCH_PC2" hidden="true"/>
+    <register name="C6000_LATCH_PC3" hidden="true"/>
+    <register name="C6000_LATCH_PC4" hidden="true"/>
+    <register name="C6000_LATCH_PC5" hidden="true"/>
+    <register name="C6000_LATCH_PC6" hidden="true"/>
+    <register name="C6000_LATCH_PC7" hidden="true"/>
+  </register_data>
+  <!-- No branch is in flight across a function entry: a latched branch has landed, and cleared
+       its latch, before control leaves its function (C6000NestedLiftAnalyzer). A latch's target
+       is read only while its latch is set, so its value at entry is never used: fixed too, so that
+       a path that set no target does not show it as an input. -->
+  <context_data>
+    <tracked_set space="ram">
+      <set name="C6000_LATCH_T0" val="0"/>
+      <set name="C6000_LATCH_T1" val="0"/>
+      <set name="C6000_LATCH_T2" val="0"/>
+      <set name="C6000_LATCH_T3" val="0"/>
+      <set name="C6000_LATCH_T4" val="0"/>
+      <set name="C6000_LATCH_T5" val="0"/>
+      <set name="C6000_LATCH_T6" val="0"/>
+      <set name="C6000_LATCH_T7" val="0"/>
+      <set name="C6000_LATCH_PC0" val="0"/>
+      <set name="C6000_LATCH_PC1" val="0"/>
+      <set name="C6000_LATCH_PC2" val="0"/>
+      <set name="C6000_LATCH_PC3" val="0"/>
+      <set name="C6000_LATCH_PC4" val="0"/>
+      <set name="C6000_LATCH_PC5" val="0"/>
+      <set name="C6000_LATCH_PC6" val="0"/>
+      <set name="C6000_LATCH_PC7" val="0"/>
+    </tracked_set>
+  </context_data>
+  <properties>
+    <property key="pcodeInjectLibraryClass" value="c6000.C6000PipelineInjectLibrary"/>
+    <property key="c6000.packetSize" value="32"/>
+    <property key="c6000.delaySlotsBranch" value="5"/>
+    <property key="c6000.delaySlotsLoad" value="4"/>
+    <!-- Ghidra's heuristic no-return discovery walks the static fall-through
+         after each call. A C6000 call returns past delay slots that are only
+         decoded once C6000CallAnalyzer recognises the call, so the heuristic
+         sees "falls into data", marks returning functions no-return, and its
+         repair then clears the code that would disprove it. -->
+    <property key="enableNoReturnAnalysis" value="false"/>
+    <!-- Ghidra's Shared Return Calls reads a switch's branch through a register,
+         which has several flows, as a jump to the first of them, and makes a
+         function of a case past the next function. C6000 Shared Return Calls
+         (C6000SharedReturnAnalyzer) takes its place: the same analysis, which
+         skips a branch with several computed targets. -->
+    <property key="enableSharedReturnAnalysis" value="false"/>
+  </properties>
+  <default_symbols>
+    <symbol name="INTC_EVTFLAG0" address="0x01800000" entry="false"/>
+    <symbol name="INTC_EVTFLAG1" address="0x01800004" entry="false"/>
+    <symbol name="INTC_EVTFLAG2" address="0x01800008" entry="false"/>
+    <symbol name="INTC_EVTFLAG3" address="0x0180000c" entry="false"/>
+    <symbol name="INTC_EVTSET0" address="0x01800020" entry="false"/>
+    <symbol name="INTC_EVTSET1" address="0x01800024" entry="false"/>
+    <symbol name="INTC_EVTSET2" address="0x01800028" entry="false"/>
+    <symbol name="INTC_EVTSET3" address="0x0180002c" entry="false"/>
+    <symbol name="INTC_EVTCLR0" address="0x01800040" entry="false"/>
+    <symbol name="INTC_EVTCLR1" address="0x01800044" entry="false"/>
+    <symbol name="INTC_EVTCLR2" address="0x01800048" entry="false"/>
+    <symbol name="INTC_EVTCLR3" address="0x0180004c" entry="false"/>
+    <symbol name="INTC_EVTMASK0" address="0x01800080" entry="false"/>
+    <symbol name="INTC_EVTMASK1" address="0x01800084" entry="false"/>
+    <symbol name="INTC_EVTMASK2" address="0x01800088" entry="false"/>
+    <symbol name="INTC_EVTMASK3" address="0x0180008c" entry="false"/>
+    <symbol name="INTC_MEVTFLAG0" address="0x018000a0" entry="false"/>
+    <symbol name="INTC_MEVTFLAG1" address="0x018000a4" entry="false"/>
+    <symbol name="INTC_MEVTFLAG2" address="0x018000a8" entry="false"/>
+    <symbol name="INTC_MEVTFLAG3" address="0x018000ac" entry="false"/>
+    <symbol name="INTC_EXPMASK0" address="0x018000c0" entry="false"/>
+    <symbol name="INTC_EXPMASK1" address="0x018000c4" entry="false"/>
+    <symbol name="INTC_EXPMASK2" address="0x018000c8" entry="false"/>
+    <symbol name="INTC_EXPMASK3" address="0x018000cc" entry="false"/>
+    <symbol name="INTC_MEXPFLAG0" address="0x018000e0" entry="false"/>
+    <symbol name="INTC_MEXPFLAG1" address="0x018000e4" entry="false"/>
+    <symbol name="INTC_MEXPFLAG2" address="0x018000e8" entry="false"/>
+    <symbol name="INTC_MEXPFLAG3" address="0x018000ec" entry="false"/>
+    <symbol name="INTC_INTMUX1" address="0x01800104" entry="false"/>
+    <symbol name="INTC_INTMUX2" address="0x01800108" entry="false"/>
+    <symbol name="INTC_INTMUX3" address="0x0180010c" entry="false"/>
+    <symbol name="PDC_PDCCMD" address="0x01810000" entry="false"/>
+    <symbol name="CACHE_L2CFG" address="0x01840000" entry="false"/>
+    <symbol name="CACHE_L1PCFG" address="0x01840020" entry="false"/>
+    <symbol name="CACHE_L1PCC" address="0x01840024" entry="false"/>
+    <symbol name="CACHE_L1DCFG" address="0x01840040" entry="false"/>
+    <symbol name="CACHE_L1DCC" address="0x01840044" entry="false"/>
+    <symbol name="CACHE_EDMAWEIGHT" address="0x01841000" entry="false"/>
+    <symbol name="CACHE_L2ALLOC0" address="0x01842000" entry="false"/>
+    <symbol name="CACHE_L2ALLOC1" address="0x01842004" entry="false"/>
+    <symbol name="CACHE_L2ALLOC2" address="0x01842008" entry="false"/>
+    <symbol name="CACHE_L2ALLOC3" address="0x0184200c" entry="false"/>
+    <symbol name="CACHE_L2WBAR" address="0x01844000" entry="false"/>
+    <symbol name="CACHE_L2WWC" address="0x01844004" entry="false"/>
+    <symbol name="CACHE_L2WIBAR" address="0x01844010" entry="false"/>
+    <symbol name="CACHE_L2WIWC" address="0x01844014" entry="false"/>
+    <symbol name="CACHE_L2IBAR" address="0x01844018" entry="false"/>
+    <symbol name="CACHE_L2IWC" address="0x0184401c" entry="false"/>
+    <symbol name="CACHE_L1PIBAR" address="0x01844020" entry="false"/>
+    <symbol name="CACHE_L1PIWC" address="0x01844024" entry="false"/>
+    <symbol name="CACHE_L1DWIBAR" address="0x01844030" entry="false"/>
+    <symbol name="CACHE_L1DWIWC" address="0x01844034" entry="false"/>
+    <symbol name="CACHE_L1DWBAR" address="0x01844040" entry="false"/>
+    <symbol name="CACHE_L1DWWC" address="0x01844044" entry="false"/>
+    <symbol name="CACHE_L1DIBAR" address="0x01844048" entry="false"/>
+    <symbol name="CACHE_L1DIWC" address="0x0184404c" entry="false"/>
+    <symbol name="CACHE_L2WB" address="0x01845000" entry="false"/>
+    <symbol name="CACHE_L2WBINV" address="0x01845004" entry="false"/>
+    <symbol name="CACHE_L2INV" address="0x01845008" entry="false"/>
+    <symbol name="CACHE_L1PINV" address="0x01845028" entry="false"/>
+    <symbol name="CACHE_L1DWB" address="0x01845040" entry="false"/>
+    <symbol name="CACHE_L1DWBINV" address="0x01845044" entry="false"/>
+    <symbol name="CACHE_L1DINV" address="0x01845048" entry="false"/>
+    <symbol name="CACHE_MAR128" address="0x01848200" entry="false"/>
+    <symbol name="CACHE_MAR129" address="0x01848204" entry="false"/>
+    <symbol name="CACHE_MAR130" address="0x01848208" entry="false"/>
+    <symbol name="CACHE_MAR131" address="0x0184820c" entry="false"/>
+    <symbol name="CACHE_MAR132" address="0x01848210" entry="false"/>
+    <symbol name="CACHE_MAR133" address="0x01848214" entry="false"/>
+    <symbol name="CACHE_MAR134" address="0x01848218" entry="false"/>
+    <symbol name="CACHE_MAR135" address="0x0184821c" entry="false"/>
+    <symbol name="CACHE_MAR136" address="0x01848220" entry="false"/>
+    <symbol name="CACHE_MAR137" address="0x01848224" entry="false"/>
+    <symbol name="CACHE_MAR138" address="0x01848228" entry="false"/>
+    <symbol name="CACHE_MAR139" address="0x0184822c" entry="false"/>
+    <symbol name="CACHE_MAR140" address="0x01848230" entry="false"/>
+    <symbol name="CACHE_MAR141" address="0x01848234" entry="false"/>
+    <symbol name="CACHE_MAR142" address="0x01848238" entry="false"/>
+    <symbol name="CACHE_MAR143" address="0x0184823c" entry="false"/>
+    <symbol name="TIMER0_PID12" address="0x01c21400" entry="false"/>
+    <symbol name="TIMER0_EMUMGT" address="0x01c21404" entry="false"/>
+    <symbol name="TIMER0_TIM12" address="0x01c21410" entry="false"/>
+    <symbol name="TIMER0_TIM34" address="0x01c21414" entry="false"/>
+    <symbol name="TIMER0_PRD12" address="0x01c21418" entry="false"/>
+    <symbol name="TIMER0_PRD34" address="0x01c2141c" entry="false"/>
+    <symbol name="TIMER0_TCR" address="0x01c21420" entry="false"/>
+    <symbol name="TIMER0_TGCR" address="0x01c21424" entry="false"/>
+    <symbol name="TIMER0_WDTCR" address="0x01c21428" entry="false"/>
+    <symbol name="TIMER1_PID12" address="0x01c21800" entry="false"/>
+    <symbol name="TIMER1_EMUMGT" address="0x01c21804" entry="false"/>
+    <symbol name="TIMER1_TIM12" address="0x01c21810" entry="false"/>
+    <symbol name="TIMER1_TIM34" address="0x01c21814" entry="false"/>
+    <symbol name="TIMER1_PRD12" address="0x01c21818" entry="false"/>
+    <symbol name="TIMER1_PRD34" address="0x01c2181c" entry="false"/>
+    <symbol name="TIMER1_TCR" address="0x01c21820" entry="false"/>
+    <symbol name="TIMER1_TGCR" address="0x01c21824" entry="false"/>
+    <symbol name="TIMER1_WDTCR" address="0x01c21828" entry="false"/>
+    <symbol name="TIMER2_PID12" address="0x01c21c00" entry="false"/>
+    <symbol name="TIMER2_EMUMGT" address="0x01c21c04" entry="false"/>
+    <symbol name="TIMER2_TIM12" address="0x01c21c10" entry="false"/>
+    <symbol name="TIMER2_TIM34" address="0x01c21c14" entry="false"/>
+    <symbol name="TIMER2_PRD12" address="0x01c21c18" entry="false"/>
+    <symbol name="TIMER2_PRD34" address="0x01c21c1c" entry="false"/>
+    <symbol name="TIMER2_TCR" address="0x01c21c20" entry="false"/>
+    <symbol name="TIMER2_TGCR" address="0x01c21c24" entry="false"/>
+    <symbol name="TIMER2_WDTCR" address="0x01c21c28" entry="false"/>
+    <symbol name="SYSTEM_INTGEN" address="0x01c40010" entry="false"/>
+    <symbol name="PLLC1_PID" address="0x01c40800" entry="false"/>
+    <symbol name="PLLC1_RSTYPE" address="0x01c408e4" entry="false"/>
+    <symbol name="PLLC1_PLLCTL" address="0x01c40900" entry="false"/>
+    <symbol name="PLLC1_PLLM" address="0x01c40910" entry="false"/>
+    <symbol name="PLLC1_PLLDIV1" address="0x01c40918" entry="false"/>
+    <symbol name="PLLC1_PLLDIV2" address="0x01c4091c" entry="false"/>
+    <symbol name="PLLC1_PLLDIV3" address="0x01c40920" entry="false"/>
+    <symbol name="PLLC1_POSTDIV" address="0x01c40928" entry="false"/>
+    <symbol name="PLLC1_BPDIV" address="0x01c4092c" entry="false"/>
+    <symbol name="PLLC1_PLLCMD" address="0x01c40938" entry="false"/>
+    <symbol name="PLLC1_PLLSTAT" address="0x01c4093c" entry="false"/>
+    <symbol name="PLLC1_ALNCTL" address="0x01c40940" entry="false"/>
+    <symbol name="PLLC1_DCHANGE" address="0x01c40944" entry="false"/>
+    <symbol name="PLLC1_CKEN" address="0x01c40948" entry="false"/>
+    <symbol name="PLLC1_CKSTAT" address="0x01c4094c" entry="false"/>
+    <symbol name="PLLC1_SYSTAT" address="0x01c40950" entry="false"/>
+    <symbol name="PLLC1_PLLDIV5" address="0x01c40964" entry="false"/>
+    <symbol name="PLLC2_PID" address="0x01c40c00" entry="false"/>
+    <symbol name="PLLC2_PLLCTL" address="0x01c40d00" entry="false"/>
+    <symbol name="PLLC2_PLLM" address="0x01c40d10" entry="false"/>
+    <symbol name="PLLC2_PLLDIV1" address="0x01c40d18" entry="false"/>
+    <symbol name="PLLC2_PLLDIV2" address="0x01c40d1c" entry="false"/>
+    <symbol name="PLLC2_POSTDIV" address="0x01c40d28" entry="false"/>
+    <symbol name="PLLC2_BPDIV" address="0x01c40d2c" entry="false"/>
+    <symbol name="PLLC2_PLLCMD" address="0x01c40d38" entry="false"/>
+    <symbol name="PLLC2_PLLSTAT" address="0x01c40d3c" entry="false"/>
+    <symbol name="PLLC2_ALNCTL" address="0x01c40d40" entry="false"/>
+    <symbol name="PLLC2_DCHANGE" address="0x01c40d44" entry="false"/>
+    <symbol name="PLLC2_CKEN" address="0x01c40d48" entry="false"/>
+    <symbol name="PLLC2_CKSTAT" address="0x01c40d4c" entry="false"/>
+    <symbol name="PLLC2_SYSTAT" address="0x01c40d50" entry="false"/>
+  </default_symbols>
+  <default_memory_blocks>
+    <memory_block name="VICP" start_address="0x00100000" length="0x100000" mode="rwv" initialized="false"/>
+    <memory_block name="L2RAM" start_address="0x00800000" length="0x10000" mode="rwx" initialized="false"/>
+    <memory_block name="L1PRAM" start_address="0x00e08000" length="0x8000" mode="rwx" initialized="false"/>
+    <memory_block name="L1DRAM" start_address="0x00f04000" length="0xc000" mode="rw" initialized="false"/>
+    <memory_block name="L1DRAM_CACHE" start_address="0x00f10000" length="0x8000" mode="rw" initialized="false"/>
+    <memory_block name="INTC" start_address="0x01800000" length="0x10000" mode="rwv" initialized="false"/>
+    <memory_block name="PDC" start_address="0x01810000" length="0x1000" mode="rwv" initialized="false"/>
+    <memory_block name="SECURITY_ID" start_address="0x01811000" length="0x1000" mode="rwv" initialized="false"/>
+    <memory_block name="REVISION_ID" start_address="0x01812000" length="0x1000" mode="rwv" initialized="false"/>
+    <memory_block name="EMC" start_address="0x01820000" length="0x10000" mode="rwv" initialized="false"/>
+    <memory_block name="MEMSYS" start_address="0x01840000" length="0x10000" mode="rwv" initialized="false"/>
+    <memory_block name="EDMA3CC" start_address="0x01c00000" length="0x10000" mode="rwv" initialized="false"/>
+    <memory_block name="EDMA3TC0" start_address="0x01c10000" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="EDMA3TC1" start_address="0x01c10400" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="UART0" start_address="0x01c20000" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="UART1" start_address="0x01c20400" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="UART2" start_address="0x01c20800" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="I2C" start_address="0x01c21000" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="TIMER0" start_address="0x01c21400" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="TIMER1" start_address="0x01c21800" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="TIMER2_WDT" start_address="0x01c21c00" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="PWM0" start_address="0x01c22000" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="PWM1" start_address="0x01c22400" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="PWM2" start_address="0x01c22800" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="SYSTEM" start_address="0x01c40000" length="0x800" mode="rwv" initialized="false"/>
+    <memory_block name="PLLC1" start_address="0x01c40800" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="PLLC2" start_address="0x01c40c00" length="0x400" mode="rwv" initialized="false"/>
+    <memory_block name="PSC" start_address="0x01c41000" length="0x1000" mode="rwv" initialized="false"/>
+    <memory_block name="USB" start_address="0x01c64000" length="0x2000" mode="rwv" initialized="false"/>
+    <memory_block name="ATA_CF" start_address="0x01c66000" length="0x800" mode="rwv" initialized="false"/>
+    <memory_block name="SPI" start_address="0x01c66800" length="0x800" mode="rwv" initialized="false"/>
+    <memory_block name="GPIO" start_address="0x01c67000" length="0x800" mode="rwv" initialized="false"/>
+    <memory_block name="HPI" start_address="0x01c67800" length="0x800" mode="rwv" initialized="false"/>
+    <memory_block name="VPSS" start_address="0x01c70000" length="0x4000" mode="rwv" initialized="false"/>
+    <memory_block name="EMAC" start_address="0x01c80000" length="0x1000" mode="rwv" initialized="false"/>
+    <memory_block name="EMAC_CTRL_RAM" start_address="0x01c82000" length="0x2000" mode="rwv" initialized="false"/>
+    <memory_block name="MDIO" start_address="0x01c84000" length="0x800" mode="rwv" initialized="false"/>
+    <memory_block name="VICP_CFG" start_address="0x01cc0000" length="0x20000" mode="rwv" initialized="false"/>
+    <memory_block name="EMIFA_CTRL" start_address="0x01e00000" length="0x1000" mode="rwv" initialized="false"/>
+    <memory_block name="VLYNQ_CTRL" start_address="0x01e01000" length="0x1000" mode="rwv" initialized="false"/>
+    <memory_block name="ASP" start_address="0x01e02000" length="0x2000" mode="rwv" initialized="false"/>
+    <memory_block name="MMC_SD" start_address="0x01e10000" length="0x10000" mode="rwv" initialized="false"/>
+    <memory_block name="L2RAM_GLOBAL" start_address="0x11800000" length="0x10000" mode="rwx" initialized="false"/>
+    <memory_block name="L1PRAM_GLOBAL" start_address="0x11e08000" length="0x8000" mode="rwx" initialized="false"/>
+    <memory_block name="L1DRAM_GLOBAL" start_address="0x11f04000" length="0xc000" mode="rw" initialized="false"/>
+    <memory_block name="L1DRAM_CACHE_GLOBAL" start_address="0x11f10000" length="0x8000" mode="rw" initialized="false"/>
+    <memory_block name="DDR2_CTRL" start_address="0x20000000" length="0x8000" mode="rwv" initialized="false"/>
+  </default_memory_blocks>
+</processor_spec>

@@ -111,4 +111,19 @@
     <description>TMS320C67x / C67x+ (big endian, analysis floating-point p-code, C67x cross-path timing; superset decode)</description>
     <compiler name="default" spec="c6000.cspec" id="default"/>
   </language>
+  <!-- Device profile: the default C64x+ language plus the DM6446 memory map. The DM6446
+       DSP runs little endian only. -->
+  <language processor="C6000"
+            endian="little"
+            size="32"
+            variant="dm6446"
+            version="3.0"
+            slafile="c6000_le.sla"
+            processorspec="c6000_dm6446.pspec"
+            id="C6000:LE:32:dm6446">
+    <description>TMS320DM6446 DaVinci DSP (C64x+, little endian, device memory map)</description>
+    <compiler name="default" spec="c6000.cspec" id="default"/>
+    <compiler name="TI COFF" spec="c6000.cspec" id="ticoff"/>
+    <external_name tool="gnu" name="tic6x"/>
+  </language>
 </language_definitions>

@@ -37,7 +37,9 @@ Each zip is tied to the Ghidra version it was built against. Releases include bu
 | `C6000:LE:32:analysis` / `C6000:BE:32:analysis` | simplified floating-point p-code for *reading* float-heavy code; flag values are not suitable for emulation |
 | `C6000:LE:32:c67x` / `C6000:BE:32:c67x` | C67x / C67x+ cross-path timing with exact floating-point p-code |
 | `C6000:LE:32:c67x-analysis` / `C6000:BE:32:c67x-analysis` | C67x / C67x+ cross-path timing with simplified floating-point p-code |
+| `C6000:LE:32:dm6446` | TMS320DM6446 DaVinci DSP: the default little-endian language plus on-chip memory, peripheral blocks and register names |
 
+Select `dm6446` in the import dialog; ELF and COFF headers do not name the device.
 Select a `c67x` variant explicitly for C67x/C67x+ images, including ELF imports.
 ELF auto-selection continues to use `default`. C67x variants omit the C64x/C674x
 cross-path stall from opted-in exact schedules (SPRU198K 6.3.2.2). They share the

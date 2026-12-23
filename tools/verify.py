@@ -219,6 +219,7 @@ CORE = [
     case("tail-jump-stub", "TailJumpStub", "C6000_TAIL_JUMP_STUB_OK", None, analysis=True),
     case("coff-exec", "CoffExec", "C6000_COFF_EXEC_OK", None, analysis=True),
     case("coff-object", "CoffObject", "C6000_COFF_OBJECT_OK", None, analysis=True),
+    case("dm6446-profile", "Dm6446Profile", "C6000_DM6446_PROFILE_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
@@ -227,6 +228,8 @@ COFF = {"coff-exec", "coff-object"}
 GZF = {"upgrade-v1"}
 # Raw images loaded elsewhere than 0x1000.
 LOAD_BASE = {"device-map-c6747": "0x11800000"}
+# Little-endian-only device profiles: fixture -> language variant.
+DEVICE = {"dm6446-profile": "dm6446"}
 TI = [
     case("pipeline-store-tail", "PipelineStoreTail", "C6000_PIPELINE_STORE_TAIL_OK", "json", ["cases.json", "results.json"]),
     case("caller-tail", "CallerTail", "C6000_CALLER_TAIL_OK", "json", ["cases.json", "results.json"]),
@@ -379,7 +382,8 @@ def main():
                  if item[0] in {"pipeline-c67x", "pipeline-resources", "delayed-call-timing",
                                 "analysis-float", "analysis-nonaligned", "circular-mask-switch"}
                  else ("default", "analysis") if item[0] == "mnemonic-prototypes"
-                 else ("analysis", "c67x-analysis") if item[0] == "fp-status-parity" else ("default",))]
+                 else ("analysis", "c67x-analysis") if item[0] == "fp-status-parity" else (DEVICE.get(item[0], "default"),))
+                if endian == "le" or item[0] not in DEVICE]
         for index, ((fixture, manifests, scripts, analysis), variant) in enumerate(runs):
             directory = work / endian / f"{index:02d}-{fixture}-{variant}"
             directory.mkdir()

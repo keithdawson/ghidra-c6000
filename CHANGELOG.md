@@ -325,6 +325,11 @@
   predicates on a register the writer leaves alone, of which at most one runs. Functions with an active reviewed schedule
   are skipped (issue #71).
 
+* `C6000:LE:32:dm6446` language for the TMS320DM6446 DaVinci DSP: on-chip memory and
+  peripheral blocks, with names for the interrupt controller, cache, timer and PLL
+  registers and `INTGEN`. Other peripherals, such as EDMA3, have blocks but no register
+  names yet. Select it by hand; COFF and ELF files do not identify the device.
+
 ### Fixed
 
 * `C6000 Jump Tables` recovers a switch whose index, guard or a clobber of the index is predicated
