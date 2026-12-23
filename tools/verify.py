@@ -129,12 +129,13 @@ CORE = [
     case("elf-compact", "ElfCompact", "C6000_ELF_COMPACT_OK", None, analysis=True),
     case("parallel-inputs", "ParallelInputs", "C6000_PARALLEL_INPUTS_OK", analysis=True),
     case("coff-exec", "CoffExec", "C6000_COFF_EXEC_OK", None, analysis=True),
+    case("coff-object", "CoffObject", "C6000_COFF_OBJECT_OK", None, analysis=True),
     case("dm6446-profile", "Dm6446Profile", "C6000_DM6446_PROFILE_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact"}
 # Imported with Ghidra's COFF loader and no language, so the loader opinion must pick it.
-COFF = {"coff-exec"}
+COFF = {"coff-exec", "coff-object"}
 GZF = {"upgrade-v1"}
 # Little-endian-only device profiles: fixture -> language variant.
 DEVICE = {"dm6446-profile": "dm6446"}

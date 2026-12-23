@@ -161,6 +161,18 @@ userop handler to run them.
 CPU-visible transfer and named link events. CMTL receives success from a userop; the
 stock instruction emulator cannot infer another core's link state.
 
+## TI COFF object files
+
+Relocations follow SPRAAO8. `R_C60DIR15`, `R_C60SECT`, division, modulus, field loads and
+the PC and segment pushes of relocation expressions are reported as unsupported. Types
+5000h-5002h and 0076h are not in SPRAAO8; the files seen use them for debug records and
+section alignment, so they are skipped. Relocations kept in a linked file are not applied.
+
+The data page is the start of `.bss`, as in TI's linker. An undefined near symbol is placed
+after the sections, so its `B14` offset can be too large to encode; that relocation is
+reported and left alone. A function that ends in the last packet of a section can leave an
+error bookmark there, because the packet's compact header appears to fall through.
+
 ## Floating point and arithmetic
 
 Selected instructions model rounding modes, special values and status events, but

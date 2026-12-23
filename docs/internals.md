@@ -298,6 +298,19 @@ comparison copy.
 | data pointer | B14 |
 | callee-saved | A10–A15, B10–B15 |
 
+## TI COFF relocations
+
+`C6000CoffRelocationHandler` runs while Ghidra's COFF loader imports an object file. TI's
+assembler leaves the value for the assembled layout in each field, so the handler adds how
+far the target section moved, or an undefined symbol's address. Symbol index -1 means the
+relocated section itself. `R_C60HI16` keeps the assembled low half in the extended field
+so that its carry is not lost. PC-relative fields count from the fetch packet.
+
+The 4000h types evaluate on a stack: consecutive entries at one address push symbols and
+constants, combine them and store the result. The store's symbol index holds the container
+size, field size and lowest bit, one byte each. SPRAAO8 does not give that layout; it was
+read from TI object files and checked against the program TI's linker made from them.
+
 ## Function ID
 
 `tools/gen_fid.py` builds a Function ID database from a TI run-time library. The
@@ -319,7 +332,8 @@ ghidra_scripts/          C6000*Test.java checks (one per fixture family), C6000C
                          C6000LoopReplay.java, analysis/decompiler audits
 src/main/java/c6000/     packet context, packet/call/return/register-branch/software-loop
                          analyzers, software-loop model (C6000SoftwareLoops, C6000LoopBuffer),
-                         exact pipeline compiler/injection, encoding metadata, TI ELF symbols
+                         exact pipeline compiler/injection, encoding metadata, TI ELF symbols,
+                         TI COFF functions and relocations
 tests/fixtures/          generators for the fixture images and expected-result tables
 tests/test_release_tools.py  archive and verification failure-detection checks
 docs/                    verification, fixture catalog, release checklist, internals,

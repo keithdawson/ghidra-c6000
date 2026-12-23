@@ -110,6 +110,11 @@ with `CoffLoader` and no language, auto-analyse it, then run `C6000CoffExecTest.
 loader opinion must select the byte order's `default` language, the entry point and symbols
 must land in `.text`, and the call analyzer must accept the file header's overlay block.
 
+`tests/fixtures/coff-object.py IMAGE [be]` writes a relocatable TI COFF2 object with four
+sections at address 0. Import it the same way, then run `C6000CoffObjectTest.java`: every
+relocated field must hold the value for the addresses Ghidra chose, a value that does not
+fit must be reported and leave its field alone, and `B14` must be the start of `.bss`.
+
 `tests/fixtures/parallel-inputs.py IMAGE CASES.tsv [be]` writes packets whose instructions
 overwrite each other's inputs: swaps, pairs, predicates, updated base registers, loads over
 a default value, compact slots and a packet across a fetch boundary. Import it raw at

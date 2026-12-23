@@ -5,11 +5,13 @@
 ### Added
 
 * TI COFF files (target id 0x0099) now select the matching little- or big-endian
-  `default` language on import (SPRAAO8). C6000 COFF relocations are not applied yet.
+  `default` language on import (SPRAAO8).
+* TI COFF relocations are applied when Ghidra places the sections of an object file or
+  library member (SPRAAO8). The start of `.bss` becomes the assumed value of the data page
+  pointer `B14` in files whose relocations use it.
 * `C6000 COFF Functions` starts a function at each external code symbol of a TI COFF
   file. TI gives those symbols no function type, so Ghidra kept them as labels and
   dropped entries, including the program entry, whose calls it could not follow.
-
 * `C6000:LE:32:dm6446` language for the TMS320DM6446 DaVinci DSP: on-chip memory and
   peripheral blocks, with names for the interrupt controller, cache, timer and PLL
   registers and `INTGEN`. Other peripherals, such as EDMA3, have blocks but no register
