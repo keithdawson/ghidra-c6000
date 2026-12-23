@@ -131,6 +131,11 @@ with `CoffLoader` and no language, auto-analyse it, then run `C6000CoffExecTest.
 loader opinion must select the byte order's `default` language, the entry point and symbols
 must land in `.text`, and the call analyzer must accept the file header's overlay block.
 
+`tests/fixtures/coff-object.py IMAGE [be]` writes a relocatable TI COFF2 object with four
+sections at address 0. Import it the same way, then run `C6000CoffObjectTest.java`: every
+relocated field must hold the value for the addresses Ghidra chose, a value that does not
+fit must be reported and leave its field alone, and `B14` must be the start of `.bss`.
+
 `tests/fixtures/upgrade-v1.py IMAGE [be]` copies a packed program of the same ELF saved
 with the version 1 languages (`tests/fixtures/data/`). Import it with Ghidra's GZF loader
 and run `C6000ElfCompactTest.java upgraded`: the big-endian program must migrate to

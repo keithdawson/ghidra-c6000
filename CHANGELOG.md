@@ -173,6 +173,9 @@
   file. TI gives those symbols no function type, so Ghidra kept them as labels and
   dropped entries, including the program entry, whose calls it could not follow. The
   linker's names for the bounds of the section, `.text` and `etext`, make no function.
+* TI COFF relocations are applied when Ghidra places the sections of an object file or
+  library member (SPRAAO8). The start of `.bss` becomes the assumed value of the data page
+  pointer `B14` in files whose relocations use it.
 
 * `C6000 Device Memory Map`: the registers of the C674x and C64x+ megamodule (TI SPRUFK5A,
   SPRU871: interrupt controller, power-down controller, IDMA, bandwidth management, cache

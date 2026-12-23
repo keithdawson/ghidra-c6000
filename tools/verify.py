@@ -218,11 +218,12 @@ CORE = [
     case("switch-cases-past-function", "SwitchCasesPastFunction", "C6000_SWITCH_CASES_PAST_FUNCTION_OK", None, analysis=True),
     case("tail-jump-stub", "TailJumpStub", "C6000_TAIL_JUMP_STUB_OK", None, analysis=True),
     case("coff-exec", "CoffExec", "C6000_COFF_EXEC_OK", None, analysis=True),
+    case("coff-object", "CoffObject", "C6000_COFF_OBJECT_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact", "elf-code-pointer", "elf-code-pointer-callp"}
 # Imported with Ghidra's COFF loader and no language, so the loader opinion must pick it.
-COFF = {"coff-exec"}
+COFF = {"coff-exec", "coff-object"}
 GZF = {"upgrade-v1"}
 # Raw images loaded elsewhere than 0x1000.
 LOAD_BASE = {"device-map-c6747": "0x11800000"}

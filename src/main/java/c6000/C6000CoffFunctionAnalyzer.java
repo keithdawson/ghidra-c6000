@@ -82,7 +82,7 @@ public class C6000CoffFunctionAnalyzer extends AbstractAnalyzer {
 				header.parse(monitor);
 				for (CoffSymbol symbol : header.getSymbols()) {
 					monitor.checkCancelled();
-					createFunction(program, set, header, symbol);
+					createFunction(program, set, header, symbol, bytes);
 				}
 			}
 			catch (CoffException | IOException | InvalidInputException e) {
@@ -93,15 +93,15 @@ public class C6000CoffFunctionAnalyzer extends AbstractAnalyzer {
 	}
 
 	private static void createFunction(Program program, AddressSetView set, CoffFileHeader header,
-			CoffSymbol symbol) throws InvalidInputException {
+			CoffSymbol symbol, FileBytes bytes) throws InvalidInputException {
 		int section = symbol.getSectionNumber();
 		if (symbol.getStorageClass() != CoffSymbolStorageClass.C_EXT || TEXT_BOUNDS.contains(symbol.getName()) || section < 1 ||
 			section > header.getSections().size() ||
 			!header.getSections().get(section - 1).isExecutable()) {
 			return;
 		}
-		Address entry = CoffSectionHeader.getAddress(program.getLanguage(), symbol.getValue(),
-			header.getSections().get(section - 1));
+		Address entry = entry(program, header.getSections().get(section - 1), symbol, bytes);
+		if (entry == null) return;
 		MemoryBlock block = program.getMemory().getBlock(entry);
 		// The loader's own symbol must still be there: the program may have been rebased.
 		Symbol label = program.getSymbolTable().getGlobalSymbol(symbol.getName(), entry);
@@ -118,5 +118,18 @@ public class C6000CoffFunctionAnalyzer extends AbstractAnalyzer {
 		catch (OverlappingFunctionException e) {
 			// Another function already owns this code.
 		}
+	}
+
+	/** The loader moves the sections of an object file, so find those through their file bytes. */
+	private static Address entry(Program program, CoffSectionHeader section, CoffSymbol symbol,
+			FileBytes bytes) {
+		if (section.getPhysicalAddress() != 0) {
+			return CoffSectionHeader.getAddress(program.getLanguage(), symbol.getValue(), section);
+		}
+		long offset = section.getPointerToRawData() + symbol.getValue() - section.getVirtualAddress();
+		for (Address address : program.getMemory().locateAddressesForFileBytesOffset(bytes, offset)) {
+			if (!address.getAddressSpace().isOverlaySpace()) return address;
+		}
+		return null;
 	}
 }

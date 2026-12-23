@@ -23,8 +23,10 @@ Each zip is tied to the Ghidra version it was built against. Releases include bu
 - **Little-endian ELF:** just import it. An ELF loader opinion maps
   `EM_TI_C6000` (e_machine 140) to `C6000:LE:32:default`.
 - **TI COFF executable (`.out`, `.x64P`), either byte order:** just import it. The COFF
-  target id 0x0099 and the header's byte-order flag select the language. Relocations in
-  object files and libraries are not applied.
+  target id 0x0099 and the header's byte-order flag select the language.
+- **TI COFF object file or library (`.obj`, `.o64P`, `.a64P`):** import it the same way.
+  Ghidra offers a library's members one by one or as a batch, places each file's sections
+  and applies its relocations.
 - **Raw image or big-endian ELF:** in the import dialog choose the language
   yourself and, for a raw image, set the base address.
 
