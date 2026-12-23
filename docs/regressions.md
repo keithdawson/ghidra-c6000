@@ -110,6 +110,11 @@ with `CoffLoader` and no language, auto-analyse it, then run `C6000CoffExecTest.
 loader opinion must select the byte order's `default` language, the entry point and symbols
 must land in `.text`, and the call analyzer must accept the file header's overlay block.
 
+`tests/fixtures/dm6446-profile.py IMAGE` reads the DM6446 `INTGEN` register. Import it
+raw at 0x1000 as `C6000:LE:32:dm6446`, auto-analyse it, then run
+`C6000Dm6446ProfileTest.java`: the device's blocks and register names must exist and the
+decompiled read must name `SYSTEM_INTGEN`.
+
 `tests/fixtures/upgrade-v1.py IMAGE [be]` copies a packed program of the same ELF saved
 with the version 1 languages (`tests/fixtures/data/`). Import it with Ghidra's GZF loader
 and run `C6000ElfCompactTest.java upgraded`: the big-endian program must migrate to

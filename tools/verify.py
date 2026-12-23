@@ -128,12 +128,15 @@ CORE = [
     case("elf-asm-label", "ElfAsmLabel", "C6000_ELF_ASM_LABEL_OK", None, analysis=True),
     case("elf-compact", "ElfCompact", "C6000_ELF_COMPACT_OK", None, analysis=True),
     case("coff-exec", "CoffExec", "C6000_COFF_EXEC_OK", None, analysis=True),
+    case("dm6446-profile", "Dm6446Profile", "C6000_DM6446_PROFILE_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact"}
 # Imported with Ghidra's COFF loader and no language, so the loader opinion must pick it.
 COFF = {"coff-exec"}
 GZF = {"upgrade-v1"}
+# Little-endian-only device profiles: fixture -> language variant.
+DEVICE = {"dm6446-profile": "dm6446"}
 TI = [
     case("pipeline-store-tail", "PipelineStoreTail", "C6000_PIPELINE_STORE_TAIL_OK", "json", ["cases.json", "results.json"]),
     case("caller-tail", "CallerTail", "C6000_CALLER_TAIL_OK", "json", ["cases.json", "results.json"]),
@@ -271,7 +274,9 @@ def main():
         project.mkdir()
         runs = [(item, variant) for item in cases for variant in
                 (("default", "analysis", "c67x", "c67x-analysis")
-                 if item[0] in {"pipeline-c67x", "pipeline-resources", "delayed-call-timing"} else ("default",))]
+                 if item[0] in {"pipeline-c67x", "pipeline-resources", "delayed-call-timing"}
+                 else (DEVICE.get(item[0], "default"),))
+                if endian == "le" or item[0] not in DEVICE]
         for index, ((fixture, manifests, scripts, analysis), variant) in enumerate(runs):
             directory = work / endian / f"{index:02d}-{fixture}-{variant}"
             directory.mkdir()

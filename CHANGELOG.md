@@ -10,6 +10,11 @@
   file. TI gives those symbols no function type, so Ghidra kept them as labels and
   dropped entries, including the program entry, whose calls it could not follow.
 
+* `C6000:LE:32:dm6446` language for the TMS320DM6446 DaVinci DSP: on-chip memory and
+  peripheral blocks, with names for the interrupt controller, cache, timer and PLL
+  registers and `INTGEN`. Other peripherals, such as EDMA3, have blocks but no register
+  names yet. Select it by hand; COFF and ELF files do not identify the device.
+
 ### Fixed
 
 * `C6000 Delayed Calls` no longer fails with an address overflow when the analysed set
