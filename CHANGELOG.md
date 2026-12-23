@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+* TI COFF files (target id 0x0099) now select the matching little- or big-endian
+  `default` language on import (SPRAAO8). C6000 COFF relocations are not applied yet.
+* `C6000 COFF Functions` starts a function at each external code symbol of a TI COFF
+  file. TI gives those symbols no function type, so Ghidra kept them as labels and
+  dropped entries, including the program entry, whose calls it could not follow.
+
+### Fixed
+
+* `C6000 Delayed Calls` no longer fails with an address overflow when the analysed set
+  includes a file header block in Ghidra's 64-bit `OTHER` space, as COFF imports create.
+
 ## 1.3.0 - 2026-11-18
 
 ### Changed

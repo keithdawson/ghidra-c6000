@@ -127,9 +127,12 @@ CORE = [
     case("elf-local-label", "ElfLocalLabel", "C6000_ELF_LOCAL_LABEL_OK", None, analysis=True),
     case("elf-asm-label", "ElfAsmLabel", "C6000_ELF_ASM_LABEL_OK", None, analysis=True),
     case("elf-compact", "ElfCompact", "C6000_ELF_COMPACT_OK", None, analysis=True),
+    case("coff-exec", "CoffExec", "C6000_COFF_EXEC_OK", None, analysis=True),
 ]
 # Imported with Ghidra's ELF loader at the file's own addresses.
 ELF = {"elf-local-label", "elf-asm-label", "elf-compact"}
+# Imported with Ghidra's COFF loader and no language, so the loader opinion must pick it.
+COFF = {"coff-exec"}
 GZF = {"upgrade-v1"}
 TI = [
     case("pipeline-store-tail", "PipelineStoreTail", "C6000_PIPELINE_STORE_TAIL_OK", "json", ["cases.json", "results.json"]),
@@ -281,11 +284,12 @@ def main():
                      *(directory / m for m in manifests), *(["be"] if endian == "be" else [])],
                     directory / "generate.log", local_env, args.timeout)
                 loader = (["ElfLoader"] if fixture in ELF else ["GzfLoader"] if fixture in GZF
+                          else ["CoffLoader"] if fixture in COFF
                           else ["BinaryLoader", "-loader-baseAddr", "0x1000"])
                 command = [install / "support/analyzeHeadless", project, f"case-{index}",
                            "-import", image, "-loader", *loader,
                            # A packed program carries its own language.
-                           *([] if fixture in GZF else ["-processor", f"C6000:{endian.upper()}:32:{variant}", "-cspec", "default"]),
+                           *([] if fixture in GZF | COFF else ["-processor", f"C6000:{endian.upper()}:32:{variant}", "-cspec", "default"]),
                            "-scriptPath", ROOT / "ghidra_scripts", "-deleteProject"]
                 if not analysis:
                     command += ["-noanalysis"]
@@ -323,7 +327,7 @@ def main():
                     command += ["-preScript", "C6000PacketWindowFallthroughTest.java", "prepare"]
                 elif fixture == "pipeline-entry-delay":
                     command += ["-preScript", "C6000PipelineEntryDelayTest.java", "prepare", directory / "cases.json"]
-                elif fixture not in ELF:
+                elif fixture not in ELF | COFF:
                     command += ["-preScript", "C6000SetEntry.java", "1000"]
                 for script, script_args, _ in scripts:
                     command += ["-postScript", f"C6000{script}Test.java",
