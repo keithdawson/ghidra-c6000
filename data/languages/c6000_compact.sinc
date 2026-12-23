@@ -302,6 +302,12 @@ CPredCC: "[!A0]" is j15=0 & j14=1 { }
 CPredCC: "[B0]" is j15=1 & j14=0 { }
 CPredCC: "[!B0]" is j15=1 & j14=1 { }
 
+# Predicate register value, before the packet when a parallel instruction writes it.
+CGuardA0: is c_in_guard=0 { export A0; }
+CGuardA0: is c_in_guard=1 { export A0_PRIOR; }
+CGuardB0: is c_in_guard=0 { export B0; }
+CGuardB0: is c_in_guard=1 { export B0_PRIOR; }
+
 # ---------------------------------------------------------------------------
 # Immediate operands.  Compact immediate fields are scattered across the
 # opcode, so each one is composed here.
@@ -840,14 +846,14 @@ CTgt10: reloc is cq_scst10 [ reloc = (inst_start & 0xffffffe0) + (cq_scst10 << 2
 # is inverted when z = 1.
 # ---------------------------------------------------------------------------
 
-:^CPred20^"BNOP"^CUnitS CTgt7, CN3 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=0 & j4=0 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt7 & CN3 & CFlowDelay { local take:1 = (A0 != 0); build CFlowDelay; if (take != 0) goto CTgt7; }
-:^CPred20^"BNOP"^CUnitS CTgt8, 5 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=0 & j4=0 & j15=1 & j14=1 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt8 & CFlowDelay { local take:1 = (A0 != 0); build CFlowDelay; if (take != 0) goto CTgt8; }
-:^CPred20^"BNOP"^CUnitS CTgt7, CN3 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=1 & j4=0 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt7 & CN3 & CFlowDelay { local take:1 = (B0 != 0); build CFlowDelay; if (take != 0) goto CTgt7; }
-:^CPred20^"BNOP"^CUnitS CTgt8, 5 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=1 & j4=0 & j15=1 & j14=1 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt8 & CFlowDelay { local take:1 = (B0 != 0); build CFlowDelay; if (take != 0) goto CTgt8; }
-:^CPred20^"BNOP"^CUnitS CTgt7, CN3 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=0 & j4=1 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt7 & CN3 & CFlowDelay { local take:1 = (A0 == 0); build CFlowDelay; if (take != 0) goto CTgt7; }
-:^CPred20^"BNOP"^CUnitS CTgt8, 5 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=0 & j4=1 & j15=1 & j14=1 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt8 & CFlowDelay { local take:1 = (A0 == 0); build CFlowDelay; if (take != 0) goto CTgt8; }
-:^CPred20^"BNOP"^CUnitS CTgt7, CN3 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=1 & j4=1 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt7 & CN3 & CFlowDelay { local take:1 = (B0 == 0); build CFlowDelay; if (take != 0) goto CTgt7; }
-:^CPred20^"BNOP"^CUnitS CTgt8, 5 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=1 & j4=1 & j15=1 & j14=1 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt8 & CFlowDelay { local take:1 = (B0 == 0); build CFlowDelay; if (take != 0) goto CTgt8; }
+:^CPred20^"BNOP"^CUnitS CTgt7, CN3 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=0 & j4=0 & CGuardA0 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt7 & CN3 & CFlowDelay { local take:1 = (CGuardA0 != 0); build CFlowDelay; if (take != 0) goto CTgt7; }
+:^CPred20^"BNOP"^CUnitS CTgt8, 5 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=0 & j4=0 & CGuardA0 & j15=1 & j14=1 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt8 & CFlowDelay { local take:1 = (CGuardA0 != 0); build CFlowDelay; if (take != 0) goto CTgt8; }
+:^CPred20^"BNOP"^CUnitS CTgt7, CN3 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=1 & j4=0 & CGuardB0 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt7 & CN3 & CFlowDelay { local take:1 = (CGuardB0 != 0); build CFlowDelay; if (take != 0) goto CTgt7; }
+:^CPred20^"BNOP"^CUnitS CTgt8, 5 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=1 & j4=0 & CGuardB0 & j15=1 & j14=1 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt8 & CFlowDelay { local take:1 = (CGuardB0 != 0); build CFlowDelay; if (take != 0) goto CTgt8; }
+:^CPred20^"BNOP"^CUnitS CTgt7, CN3 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=0 & j4=1 & CGuardA0 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt7 & CN3 & CFlowDelay { local take:1 = (CGuardA0 == 0); build CFlowDelay; if (take != 0) goto CTgt7; }
+:^CPred20^"BNOP"^CUnitS CTgt8, 5 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=0 & j4=1 & CGuardA0 & j15=1 & j14=1 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt8 & CFlowDelay { local take:1 = (CGuardA0 == 0); build CFlowDelay; if (take != 0) goto CTgt8; }
+:^CPred20^"BNOP"^CUnitS CTgt7, CN3 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=1 & j4=1 & CGuardB0 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt7 & CN3 & CFlowDelay { local take:1 = (CGuardB0 == 0); build CFlowDelay; if (take != 0) goto CTgt7; }
+:^CPred20^"BNOP"^CUnitS CTgt8, 5 is c_is16=1 & CPred20 & CUnitS & c_br=1 & q_s=1 & j4=1 & CGuardB0 & j15=1 & j14=1 & j5=1 & j3=1 & j2=0 & j1=1 & CTgt8 & CFlowDelay { local take:1 = (CGuardB0 == 0); build CFlowDelay; if (take != 0) goto CTgt8; }
 
 # ---------------------------------------------------------------------------
 # Figure F-22. S3 - SPRUFE8B appendix F.4.  BR must be 0 for the
@@ -960,10 +966,10 @@ CTgt10: reloc is cq_scst10 [ reloc = (inst_start & 0xffffffe0) + (cq_scst10 << 2
 # The branch skips the write when the instruction predicate is false.
 # ---------------------------------------------------------------------------
 
-:^CPredCC^"MVK"^CUnitLSD " " Cucst1f^", "^RA97 is c_is16=1 & CPredCC & CUnitLSD & j12=0 & j11=1 & j10=0 & j6=1 & j5=1 & j2=1 & j1=1 & j15=0 & j14=0 & Cucst1f & RA97 { if (A0 == 0) goto <cskip>; RA97 = Cucst1f; <cskip> }
-:^CPredCC^"MVK"^CUnitLSD " " Cucst1f^", "^RA97 is c_is16=1 & CPredCC & CUnitLSD & j12=0 & j11=1 & j10=0 & j6=1 & j5=1 & j2=1 & j1=1 & j15=0 & j14=1 & Cucst1f & RA97 { if (A0 != 0) goto <cskip>; RA97 = Cucst1f; <cskip> }
-:^CPredCC^"MVK"^CUnitLSD " " Cucst1f^", "^RA97 is c_is16=1 & CPredCC & CUnitLSD & j12=0 & j11=1 & j10=0 & j6=1 & j5=1 & j2=1 & j1=1 & j15=1 & j14=0 & Cucst1f & RA97 { if (B0 == 0) goto <cskip>; RA97 = Cucst1f; <cskip> }
-:^CPredCC^"MVK"^CUnitLSD " " Cucst1f^", "^RA97 is c_is16=1 & CPredCC & CUnitLSD & j12=0 & j11=1 & j10=0 & j6=1 & j5=1 & j2=1 & j1=1 & j15=1 & j14=1 & Cucst1f & RA97 { if (B0 != 0) goto <cskip>; RA97 = Cucst1f; <cskip> }
+:^CPredCC^"MVK"^CUnitLSD " " Cucst1f^", "^RA97 is c_is16=1 & CPredCC & CUnitLSD & j12=0 & j11=1 & j10=0 & j6=1 & j5=1 & j2=1 & j1=1 & j15=0 & j14=0 & CGuardA0 & Cucst1f & RA97 { if (CGuardA0 == 0) goto <cskip>; RA97 = Cucst1f; <cskip> }
+:^CPredCC^"MVK"^CUnitLSD " " Cucst1f^", "^RA97 is c_is16=1 & CPredCC & CUnitLSD & j12=0 & j11=1 & j10=0 & j6=1 & j5=1 & j2=1 & j1=1 & j15=0 & j14=1 & CGuardA0 & Cucst1f & RA97 { if (CGuardA0 != 0) goto <cskip>; RA97 = Cucst1f; <cskip> }
+:^CPredCC^"MVK"^CUnitLSD " " Cucst1f^", "^RA97 is c_is16=1 & CPredCC & CUnitLSD & j12=0 & j11=1 & j10=0 & j6=1 & j5=1 & j2=1 & j1=1 & j15=1 & j14=0 & CGuardB0 & Cucst1f & RA97 { if (CGuardB0 == 0) goto <cskip>; RA97 = Cucst1f; <cskip> }
+:^CPredCC^"MVK"^CUnitLSD " " Cucst1f^", "^RA97 is c_is16=1 & CPredCC & CUnitLSD & j12=0 & j11=1 & j10=0 & j6=1 & j5=1 & j2=1 & j1=1 & j15=1 & j14=1 & CGuardB0 & Cucst1f & RA97 { if (CGuardB0 != 0) goto <cskip>; RA97 = Cucst1f; <cskip> }
 
 # ---------------------------------------------------------------------------
 # Figure G-4. LSDx1 - SPRUFE8B appendix G.3.  op = 010/011/100/110 defer

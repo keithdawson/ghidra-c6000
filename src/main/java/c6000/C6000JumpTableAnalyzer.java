@@ -297,7 +297,7 @@ public class C6000JumpTableAnalyzer extends AbstractAnalyzer {
 				Long limit = operandValue(insn, name.equals("CMPLTU") ? 0 : 1, regs);
 				if (limit != null) bound = limit;
 			}
-			for (Object written : insn.getResultObjects()) {
+			for (Object written : C6000PacketInputs.results(insn)) {
 				if (written instanceof Register r) {
 					tableBase.remove(r);
 					loaded.remove(r);

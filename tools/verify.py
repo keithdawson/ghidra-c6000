@@ -127,6 +127,7 @@ CORE = [
     case("elf-local-label", "ElfLocalLabel", "C6000_ELF_LOCAL_LABEL_OK", None, analysis=True),
     case("elf-asm-label", "ElfAsmLabel", "C6000_ELF_ASM_LABEL_OK", None, analysis=True),
     case("elf-compact", "ElfCompact", "C6000_ELF_COMPACT_OK", None, analysis=True),
+    case("parallel-inputs", "ParallelInputs", "C6000_PARALLEL_INPUTS_OK", analysis=True),
     case("coff-exec", "CoffExec", "C6000_COFF_EXEC_OK", None, analysis=True),
     case("dm6446-profile", "Dm6446Profile", "C6000_DM6446_PROFILE_OK", None, analysis=True),
 ]

@@ -64,6 +64,42 @@ define register offset=0x1000 size=8
   [ B1_B0 B3_B2 B5_B4 B7_B6 B9_B8 B11_B10 B13_B12 B15_B14
     B17_B16 B19_B18 B21_B20 B23_B22 B25_B24 B27_B26 B29_B28 B31_B30 ];
 
+# Values the general registers held before the current execute packet. Parallel
+# instructions read their inputs in E1, before any of them writes (SPRUFE8B 3.5,
+# 4.2), but are lifted one at a time. C6000PacketInputs marks a register that a
+# later instruction of the packet still has to read; see c_in_* below.
+@if ENDIAN == "big"
+define register offset=0x4000 size=4
+  [ A1_PRIOR A0_PRIOR A3_PRIOR A2_PRIOR A5_PRIOR A4_PRIOR A7_PRIOR A6_PRIOR
+    A9_PRIOR A8_PRIOR A11_PRIOR A10_PRIOR A13_PRIOR A12_PRIOR A15_PRIOR A14_PRIOR
+    A17_PRIOR A16_PRIOR A19_PRIOR A18_PRIOR A21_PRIOR A20_PRIOR A23_PRIOR A22_PRIOR
+    A25_PRIOR A24_PRIOR A27_PRIOR A26_PRIOR A29_PRIOR A28_PRIOR A31_PRIOR A30_PRIOR ];
+define register offset=0x5000 size=4
+  [ B1_PRIOR B0_PRIOR B3_PRIOR B2_PRIOR B5_PRIOR B4_PRIOR B7_PRIOR B6_PRIOR
+    B9_PRIOR B8_PRIOR B11_PRIOR B10_PRIOR B13_PRIOR B12_PRIOR B15_PRIOR B14_PRIOR
+    B17_PRIOR B16_PRIOR B19_PRIOR B18_PRIOR B21_PRIOR B20_PRIOR B23_PRIOR B22_PRIOR
+    B25_PRIOR B24_PRIOR B27_PRIOR B26_PRIOR B29_PRIOR B28_PRIOR B31_PRIOR B30_PRIOR ];
+@else
+define register offset=0x4000 size=4
+  [ A0_PRIOR A1_PRIOR A2_PRIOR A3_PRIOR A4_PRIOR A5_PRIOR A6_PRIOR A7_PRIOR
+    A8_PRIOR A9_PRIOR A10_PRIOR A11_PRIOR A12_PRIOR A13_PRIOR A14_PRIOR A15_PRIOR
+    A16_PRIOR A17_PRIOR A18_PRIOR A19_PRIOR A20_PRIOR A21_PRIOR A22_PRIOR A23_PRIOR
+    A24_PRIOR A25_PRIOR A26_PRIOR A27_PRIOR A28_PRIOR A29_PRIOR A30_PRIOR A31_PRIOR ];
+define register offset=0x5000 size=4
+  [ B0_PRIOR B1_PRIOR B2_PRIOR B3_PRIOR B4_PRIOR B5_PRIOR B6_PRIOR B7_PRIOR
+    B8_PRIOR B9_PRIOR B10_PRIOR B11_PRIOR B12_PRIOR B13_PRIOR B14_PRIOR B15_PRIOR
+    B16_PRIOR B17_PRIOR B18_PRIOR B19_PRIOR B20_PRIOR B21_PRIOR B22_PRIOR B23_PRIOR
+    B24_PRIOR B25_PRIOR B26_PRIOR B27_PRIOR B28_PRIOR B29_PRIOR B30_PRIOR B31_PRIOR ];
+@endif
+define register offset=0x4000 size=8
+  [ A1_A0_PRIOR A3_A2_PRIOR A5_A4_PRIOR A7_A6_PRIOR A9_A8_PRIOR A11_A10_PRIOR
+    A13_A12_PRIOR A15_A14_PRIOR A17_A16_PRIOR A19_A18_PRIOR A21_A20_PRIOR A23_A22_PRIOR
+    A25_A24_PRIOR A27_A26_PRIOR A29_A28_PRIOR A31_A30_PRIOR ];
+define register offset=0x5000 size=8
+  [ B1_B0_PRIOR B3_B2_PRIOR B5_B4_PRIOR B7_B6_PRIOR B9_B8_PRIOR B11_B10_PRIOR
+    B13_B12_PRIOR B15_B14_PRIOR B17_B16_PRIOR B19_B18_PRIOR B21_B20_PRIOR B23_B22_PRIOR
+    B25_B24_PRIOR B27_B26_PRIOR B29_B28_PRIOR B31_B30_PRIOR ];
+
 # ---------------------------------------------------------------------------
 # Control registers
 #
@@ -110,6 +146,17 @@ define context contextreg
   c_flow_delay = (15,22) noflow # proven delay window in bytes, set by the late return pass
   c_schedule_entry = (23,23) noflow
   c_hdrpkt = (14,14) noflow # slot lies in a header-based (compact) fetch packet
+  # Parallel inputs, set by C6000PacketInputs. Register indexes are A0-A31, B0-B31.
+  c_in_save  = (24,25) noflow # keep a register's prior value: 1 word, 2 pair
+  c_in_read  = (26,27) noflow # read a prior value: 1 word, 2 pair, 3 word this instruction overwrites
+  c_in_guard = (28,28) noflow # the predicate reads the prior value
+  c_in_late  = (29,29) noflow # an earlier predicated load of the read register lands later
+  c_in_save_reg  = (48,53) noflow
+  c_in_save_pair = (48,52) noflow
+  c_in_read_reg  = (54,59) noflow
+  c_in_read_pair = (54,58) noflow
+  c_in_late_creg = (60,62) noflow
+  c_in_late_z    = (63,63) noflow
 @if ENDIAN == "big"
 @include "c6000_compact_context.sinc"
 @endif
@@ -339,18 +386,30 @@ attach variables [ cq_ret ]
 # ---------------------------------------------------------------------------
 
 Cond: ""      is z=0 & creg=0 { export 1:1; }   # unconditional
-Cond: "[!B0]" is z=1 & creg=1 { local p:1 = (B0 == 0); export p; }
-Cond: "[!B1]" is z=1 & creg=2 { local p:1 = (B1 == 0); export p; }
-Cond: "[!B2]" is z=1 & creg=3 { local p:1 = (B2 == 0); export p; }
-Cond: "[!A1]" is z=1 & creg=4 { local p:1 = (A1 == 0); export p; }
-Cond: "[!A2]" is z=1 & creg=5 { local p:1 = (A2 == 0); export p; }
-Cond: "[!A0]" is z=1 & creg=6 { local p:1 = (A0 == 0); export p; }
-Cond: "[B0]"  is z=0 & creg=1 { local p:1 = (B0 != 0); export p; }
-Cond: "[B1]"  is z=0 & creg=2 { local p:1 = (B1 != 0); export p; }
-Cond: "[B2]"  is z=0 & creg=3 { local p:1 = (B2 != 0); export p; }
-Cond: "[A1]"  is z=0 & creg=4 { local p:1 = (A1 != 0); export p; }
-Cond: "[A2]"  is z=0 & creg=5 { local p:1 = (A2 != 0); export p; }
-Cond: "[A0]"  is z=0 & creg=6 { local p:1 = (A0 != 0); export p; }
+Cond: "[!B0]" is z=1 & creg=1 & c_in_guard=0 { local p:1 = (B0 == 0); export p; }
+Cond: "[!B0]" is z=1 & creg=1 & c_in_guard=1 { local p:1 = (B0_PRIOR == 0); export p; }
+Cond: "[!B1]" is z=1 & creg=2 & c_in_guard=0 { local p:1 = (B1 == 0); export p; }
+Cond: "[!B1]" is z=1 & creg=2 & c_in_guard=1 { local p:1 = (B1_PRIOR == 0); export p; }
+Cond: "[!B2]" is z=1 & creg=3 & c_in_guard=0 { local p:1 = (B2 == 0); export p; }
+Cond: "[!B2]" is z=1 & creg=3 & c_in_guard=1 { local p:1 = (B2_PRIOR == 0); export p; }
+Cond: "[!A1]" is z=1 & creg=4 & c_in_guard=0 { local p:1 = (A1 == 0); export p; }
+Cond: "[!A1]" is z=1 & creg=4 & c_in_guard=1 { local p:1 = (A1_PRIOR == 0); export p; }
+Cond: "[!A2]" is z=1 & creg=5 & c_in_guard=0 { local p:1 = (A2 == 0); export p; }
+Cond: "[!A2]" is z=1 & creg=5 & c_in_guard=1 { local p:1 = (A2_PRIOR == 0); export p; }
+Cond: "[!A0]" is z=1 & creg=6 & c_in_guard=0 { local p:1 = (A0 == 0); export p; }
+Cond: "[!A0]" is z=1 & creg=6 & c_in_guard=1 { local p:1 = (A0_PRIOR == 0); export p; }
+Cond: "[B0]"  is z=0 & creg=1 & c_in_guard=0 { local p:1 = (B0 != 0); export p; }
+Cond: "[B0]"  is z=0 & creg=1 & c_in_guard=1 { local p:1 = (B0_PRIOR != 0); export p; }
+Cond: "[B1]"  is z=0 & creg=2 & c_in_guard=0 { local p:1 = (B1 != 0); export p; }
+Cond: "[B1]"  is z=0 & creg=2 & c_in_guard=1 { local p:1 = (B1_PRIOR != 0); export p; }
+Cond: "[B2]"  is z=0 & creg=3 & c_in_guard=0 { local p:1 = (B2 != 0); export p; }
+Cond: "[B2]"  is z=0 & creg=3 & c_in_guard=1 { local p:1 = (B2_PRIOR != 0); export p; }
+Cond: "[A1]"  is z=0 & creg=4 & c_in_guard=0 { local p:1 = (A1 != 0); export p; }
+Cond: "[A1]"  is z=0 & creg=4 & c_in_guard=1 { local p:1 = (A1_PRIOR != 0); export p; }
+Cond: "[A2]"  is z=0 & creg=5 & c_in_guard=0 { local p:1 = (A2 != 0); export p; }
+Cond: "[A2]"  is z=0 & creg=5 & c_in_guard=1 { local p:1 = (A2_PRIOR != 0); export p; }
+Cond: "[A0]"  is z=0 & creg=6 & c_in_guard=0 { local p:1 = (A0 != 0); export p; }
+Cond: "[A0]"  is z=0 & creg=6 & c_in_guard=1 { local p:1 = (A0_PRIOR != 0); export p; }
 
 # Boolean pcode value of the predicate, for the semantic templates.
 
@@ -559,8 +618,32 @@ define pcodeop c6000_pipeline;
 # The unreachable explicit build prevents SLEIGH from implicitly building the
 # operand BEFORE the userop. The native return hides the physical CFG; dynamic
 # injection supplies the exact scheduled CFG and its captured return target.
-:^instruction is c_schedule_entry=1 & instruction [ c_schedule_entry=0; c_flow_delay=0; ] { c6000_pipeline(); return [C6000_PIPE_RET]; build instruction; }
-with : c_schedule_entry=0 {
+:^instruction is c_schedule_entry=1 & instruction [ c_schedule_entry=0; c_flow_delay=0; c_in_save=0; c_in_read=0; c_in_guard=0; c_in_late=0; ] { c6000_pipeline(); return [C6000_PIPE_RET]; build instruction; }
+@include "c6000_packet_inputs.sinc"
+# Parallel inputs (SPRUFE8B 3.5, 4.2). An instruction that overwrites a register its
+# packet still has to read keeps the prior value first. The later reader sees that
+# value in place of the register, then restores what the packet wrote, unless its own
+# result replaces it. C6000PacketInputs never marks a branch as a reader here: control
+# would leave before the restore.
+:^instruction is c_schedule_entry=0 & c_in_save=1 & InKeepWord & instruction [ c_in_save=0; ]
+  { build InKeepWord; build instruction; }
+:^instruction is c_schedule_entry=0 & c_in_save=2 & InKeepPair & instruction [ c_in_save=0; ]
+  { build InKeepPair; build instruction; }
+:^instruction is c_schedule_entry=0 & c_in_save=0 & c_in_late=0 & c_in_read=1 & InNowWord & InPriorWord & instruction [ c_in_read=0; ]
+  { local written:4 = InNowWord; InNowWord = InPriorWord; build instruction; InNowWord = written; }
+:^instruction is c_schedule_entry=0 & c_in_save=0 & c_in_late=0 & c_in_read=2 & InNowPair & InPriorPair & instruction [ c_in_read=0; ]
+  { local written:8 = InNowPair; InNowPair = InPriorPair; build instruction; InNowPair = written; }
+:^instruction is c_schedule_entry=0 & c_in_save=0 & c_in_late=0 & c_in_read=3 & InNowWord & InPriorWord & instruction [ c_in_read=0; ]
+  { InNowWord = InPriorWord; build instruction; }
+# "[A0] LDW *A3,A4 || MVK 0,A4" loads over a default. The load is listed first but writes
+# in E5, so its result replaces this instruction's when its predicate holds.
+:^instruction is c_schedule_entry=0 & c_in_save=0 & c_in_late=1 & c_in_read=0 & InNowWord & InLateRuns & instruction [ c_in_late=0; ]
+  { local landed:4 = InNowWord; local runs:1 = InLateRuns; build instruction;
+    if (runs == 0) goto <done>; InNowWord = landed; <done> }
+:^instruction is c_schedule_entry=0 & c_in_save=0 & c_in_late=1 & c_in_read=3 & InNowWord & InPriorWord & InLateRuns & instruction [ c_in_late=0; c_in_read=0; ]
+  { local landed:4 = InNowWord; local runs:1 = InLateRuns; InNowWord = InPriorWord; build instruction;
+    if (runs == 0) goto <done>; InNowWord = landed; <done> }
+with : c_schedule_entry=0 & c_in_save=0 & c_in_late=0 & c_in_read=0 {
 # Figure F-8 pointer branches use op=110 (IRP) or 111 (NRP).
 # The op field overlaps the five-bit register field of Figure F-7; match
 # these fully encoded forms before the general B-register constructors.

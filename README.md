@@ -92,8 +92,9 @@ available independently of this optional GUI plugin.
 
 Main limitations:
 
-- Default instruction lifting handles each instruction separately; packet
-  parallelism and result latency require a supported, explicitly enabled
+- Parallel instructions read the register values from before their packet, with a few
+  [exceptions](docs/limitations.md#packet-timing-and-control-flow). Result latency
+  requires a supported, explicitly enabled
   [exact packet schedule](docs/pipeline-schedules.md) with a proved entry contract.
   Proven unconditional B/BNOP windows and CALLP packet companions use native
   delay p-code; see the documented mixed-width emulator limitation.

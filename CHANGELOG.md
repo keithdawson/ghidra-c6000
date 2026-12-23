@@ -17,6 +17,11 @@
 
 ### Fixed
 
+* Instructions in one execute packet now read the general registers and predicates as
+  they were before the packet, so a parallel swap or `SUB A1,1,A1 || [A1] B` decompiles
+  correctly without an exact schedule (SPRUFE8B 3.5, 4.2). A predicated load parallel with
+  a default value for the same register keeps its result. Import existing programs again
+  to use this, and review their exact schedules again.
 * `C6000 Delayed Calls` no longer fails with an address overflow when the analysed set
   includes a file header block in Ghidra's 64-bit `OTHER` space, as COFF imports create.
 

@@ -84,8 +84,9 @@ bytes long. Little-endian languages keep the `insn16` token (issue #31). Java re
 
 Since language version 2 in both byte orders, `contextreg` is 64 bits and each field has
 the same position in both. Bits 0-23 hold the decode and recovery fields and big-endian
-bits 32-47 hold `c_h16`; bits 24-31 and 48-63 are free. New fields are `noflow` with a
-`c_` prefix, unless they really must flow.
+bits 32-47 hold `c_h16`; bits 24-29 and 48-63 hold the parallel-input fields (`c_in_*`),
+and bits 30-31 are free. New fields are `noflow` with a `c_` prefix, unless they really
+must flow. Do not `attach` a context field: that drops its `noflow`.
 
 Only the eighth word of a compact fetch packet decodes as a 4-byte `CPKT` instruction.
 The `1110` prefix in bits 31..28 is the reserved predication encoding `creg=7, z=0`
@@ -97,8 +98,19 @@ Bit 0 of a full32 opcode is its p-bit. Compact instructions take their p-bits fr
 13–0 of the fetch-packet header. A set p-bit chains the following instruction into the
 same execute packet, including across fetch boundaries.
 
-Default lifting handles instructions individually. A reader may therefore see a parallel
-writer's value too early, and ordinary result latencies are not scheduled. Supported
+Default lifting handles instructions individually, but parallel instructions still read
+their registers as they were before the packet (SPRUFE8B 3.5, 4.2). `C6000PacketInputs`
+finds general registers that a packet overwrites before a later instruction of it reads
+them, and records them in the `c_in_*` context while the packet headers are primed. The
+writer then copies the prior value to a hidden `*_PRIOR` register and the reader uses it.
+A predicated load listed before a single-cycle write of the same register,
+`[A0] LDW *A3,A4 || MVK 0,A4`, keeps its result, because it writes in E5.
+`tools/gen_packet_inputs.py` generates the register tables. Analyzers must list an
+instruction's results with `C6000PacketInputs.results`, which leaves out the register a
+reader puts back. [Limitations](limitations.md#packet-timing-and-control-flow) lists what
+is not covered.
+
+Ordinary result latencies are not scheduled. Supported
 functions can instead use an explicitly enabled
 [exact packet schedule](pipeline-schedules.md), with a proved entry contract.
 

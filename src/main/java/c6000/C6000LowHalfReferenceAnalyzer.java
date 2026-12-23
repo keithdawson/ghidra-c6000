@@ -167,7 +167,7 @@ public final class C6000LowHalfReferenceAnalyzer extends AbstractAnalyzer {
     }
 
     private static boolean writes(Instruction i, Register r) {
-        for (Object o : i.getResultObjects()) if (o instanceof Register w && overlaps(w, r)) return true;
+        for (Object o : C6000PacketInputs.results(i)) if (o instanceof Register w && overlaps(w, r)) return true;
         return false;
     }
 

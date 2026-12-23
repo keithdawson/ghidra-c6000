@@ -10,7 +10,7 @@ Normal Ghidra decompilation can consume an explicitly reviewed complete closed-c
 schedule through `enableClosedCalls`. This is an opt-in function-level capability.
 Installing the extension, importing an image or migrating its language version does
 not create entry proofs or activate schedules across the image. Default instruction
-lifting can still expose a parallel result too early or omit its actual latency.
+lifting still omits a result's actual latency.
 
 The call model accepts one to sixteen sequential nonrecursive leaf calls, including
 repeated callees, proved register destinations, split return links and supported
@@ -101,11 +101,24 @@ falls into.
 
 | Model | Supported behavior | Boundary |
 |---|---|---|
-| Default instruction p-code | Instruction effects and proved native B/BNOP/CALLP delay windows. | Parallel instructions are lifted individually; ordinary writeback latency is not scheduled. |
+| Default instruction p-code | Instruction effects and proved native B/BNOP/CALLP delay windows. | Parallel instructions read the packet's prior register values, except as listed below; ordinary writeback latency is not scheduled. |
 | [Exact packet schedules](pipeline-schedules.md) | Supported parallel reads, pending branches and register/memory/status phases through E10; normal software loops. | Reviewed drained entry and incoming E1 hazards; only unchanged recorded contracts activate automatically. Unsupported or stale contracts are refused. |
 | [Loop replay](software-loop-conformance.md) | Buffer issue order, masks, loop counters and supported drain/restart behavior. | Does not execute instruction p-code, retire writes or enter interrupt handlers. |
 | Closed-call schedules | Pending effects through explicitly proved caller/callee boundaries; normal decompiler injection for complete reviewed callers. | Sequential leaf calls and pinned ownership/entry assumptions; explicit activation only. |
 | Read-only caller continuations | Pending effects through explicit immutable caller windows. | Bounded plans and entry proofs; not automatically installed as callee-only schedules. |
+
+Default p-code still shows a parallel result too early when:
+
+* the reader needs two prior registers that are not an even/odd pair;
+* a register branch's target is overwritten in the branch's own packet;
+* a predicated instruction reads and overwrites a register that another instruction of
+  the packet writes, unless their predicates are opposite;
+* the value is in a control register or in memory, such as a load parallel with a store
+  to the same address.
+
+An unpredicated load or multiply parallel with a single-cycle write of the same register
+keeps only the single-cycle value. Programs analysed before this model was added keep their
+old p-code: import the file again to use it.
 
 Native delay recovery remains conservative for nested transfers, register-target
 predicated branches that are not calls, and BDEC/BPOS. Ghidra's stock instruction-step

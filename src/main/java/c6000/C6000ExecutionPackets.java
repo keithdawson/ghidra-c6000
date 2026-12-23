@@ -102,6 +102,16 @@ public final class C6000ExecutionPackets {
         return instruction.length();
     }
 
+    /** Whether the slot holds a compact fetch-packet header rather than an instruction. */
+    static boolean isHeader(Program program, Address at) throws MemoryAccessException {
+        return slot(program, at).header();
+    }
+
+    /** The slot's p-bit, independent of listing context. */
+    static boolean parallelAt(Program program, Address at) throws MemoryAccessException {
+        return slot(program, at).parallel();
+    }
+
     /** Physical generator recognition before SLEIGH context is primed.
      * SPRUFE8B 3.8.10/3.8.11.5; F-10/F-11, ADDKPC format,
      * compact F-17/F-18/F-20/F-21/F-32 and H-9.

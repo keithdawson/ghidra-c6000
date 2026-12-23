@@ -23,8 +23,13 @@ public class C6000PipelineScalarOpsTest extends GhidraScript {
                 state.setVar(register, arithmetic.fromConst(0, 4));
         }
         state.setVar(currentProgram.getRegister("B3"), arithmetic.fromConst(0x9000, 4));
-        for (var item : row.getAsJsonObject("input").entrySet())
+        for (var item : row.getAsJsonObject("input").entrySet()) {
             state.setVar(currentProgram.getRegister(item.getKey()), arithmetic.fromConst(item.getValue().getAsLong(), 4));
+            // An instruction run alone starts where its packet does, so the value a skipped
+            // parallel writer would have kept is the input itself (C6000PacketInputs).
+            var prior = currentProgram.getRegister(item.getKey() + "_PRIOR");
+            if (prior != null) state.setVar(prior, arithmetic.fromConst(item.getValue().getAsLong(), 4));
+        }
         return state;
     }
 

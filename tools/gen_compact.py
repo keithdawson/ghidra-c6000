@@ -439,6 +439,11 @@ w('CPredCC: "[!A0]" is j15=0 & j14=1 { }')
 w('CPredCC: "[B0]" is j15=1 & j14=0 { }')
 w('CPredCC: "[!B0]" is j15=1 & j14=1 { }')
 w("")
+w("# Predicate register value, before the packet when a parallel instruction writes it.")
+for reg in ("A0", "B0"):
+    w("CGuard%s: is c_in_guard=0 { export %s; }" % (reg, reg))
+    w("CGuard%s: is c_in_guard=1 { export %s_PRIOR; }" % (reg, reg))
+w("")
 
 # ===========================================================================
 # Immediate operand tables
@@ -943,14 +948,14 @@ w("# ---------------------------------------------------------------------------
 w("")
 for z in (0, 1):
     for sp in (0, 1):
-        r = "A0" if sp == 0 else "B0"
+        r = "CGuardA0" if sp == 0 else "CGuardB0"
         neg = "!" if z else ""
         for fig, pat, tgt, ndisp, ntab in (
                 ("F-20", ["j5=1", "j3=1", "j2=0", "j1=1"], "CTgt7", "CN3", ["CN3"]),
                 ("F-21", ["j15=1", "j14=1", "j5=1", "j3=1", "j2=0", "j1=1"], "CTgt8", "5", [])):
             condition = "%s %s 0" % (r, "==" if z else "!=")
             con('^CPred20^"BNOP"^CUnitS %s, %s' % (tgt, ndisp),
-                ["c_br=1", "q_s=%d" % sp, "j4=%d" % z] + pat + [tgt] + ntab,
+                ["c_br=1", "q_s=%d" % sp, "j4=%d" % z, r] + pat + [tgt] + ntab,
                 "if (%s) goto %s;" % (condition, tgt))
 w("")
 
@@ -1134,11 +1139,11 @@ w("# 1-bit constant; CC selects [A0], [!A0], [B0] or [!B0].")
 w("# The branch skips the write when the instruction predicate is false.")
 w("# ---------------------------------------------------------------------------")
 w("")
-for cc, skip_condition in ((0, "A0 == 0"), (1, "A0 != 0"),
-                           (2, "B0 == 0"), (3, "B0 != 0")):
+for cc, skip_condition in ((0, "CGuardA0 == 0"), (1, "CGuardA0 != 0"),
+                           (2, "CGuardB0 == 0"), (3, "CGuardB0 != 0")):
     con('^CPredCC^"MVK"^CUnitLSD^" "^Cucst1f^", "^RA97',
         ["j12=0", "j11=1", "j10=0", "j6=1", "j5=1", "j2=1", "j1=1",
-         "j15=%d" % ((cc >> 1) & 1), "j14=%d" % (cc & 1), "Cucst1f", "RA97"],
+         "j15=%d" % ((cc >> 1) & 1), "j14=%d" % (cc & 1), skip_condition.split()[0], "Cucst1f", "RA97"],
         "if (%s) goto <cskip>; RA97 = Cucst1f; <cskip>" % skip_condition)
 w("")
 

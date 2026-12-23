@@ -110,6 +110,13 @@ with `CoffLoader` and no language, auto-analyse it, then run `C6000CoffExecTest.
 loader opinion must select the byte order's `default` language, the entry point and symbols
 must land in `.text`, and the call analyzer must accept the file header's overlay block.
 
+`tests/fixtures/parallel-inputs.py IMAGE CASES.tsv [be]` writes packets whose instructions
+overwrite each other's inputs: swaps, pairs, predicates, updated base registers, loads over
+a default value, compact slots and a packet across a fetch boundary. Import it raw at
+0x1000, auto-analyse it, then run `C6000ParallelInputsTest.java CASES.tsv`: the listing's
+p-code must give the simultaneous-read results, and the swap must decompile as
+`param_2 - param_1` (SPRUFE8B 3.5, 4.2).
+
 `tests/fixtures/dm6446-profile.py IMAGE` reads the DM6446 `INTGEN` register. Import it
 raw at 0x1000 as `C6000:LE:32:dm6446`, auto-analyse it, then run
 `C6000Dm6446ProfileTest.java`: the device's blocks and register names must exist and the

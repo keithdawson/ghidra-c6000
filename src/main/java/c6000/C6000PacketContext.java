@@ -169,6 +169,7 @@ public final class C6000PacketContext {
 				primeBranchMode(program, hdrAddr);
 			}
 		}
+		C6000PacketInputs.prime(program, scope, monitor);
 		return packets;
 	}
 
