@@ -122,6 +122,14 @@ a default value, compact slots and a packet across a fetch boundary. Import it r
 p-code must give the simultaneous-read results, and the swap must decompile as
 `param_2 - param_1` (SPRUFE8B 3.5, 4.2).
 
+`tests/fixtures/result-timing.py IMAGE CASES.tsv [be]` writes code that reads or replaces
+a register before a load or multiply lands in it: predicated and opposite writes, pairs,
+two pending loads, parallel instructions and a branch's delay slots, plus a join and a
+late read that must stay unmarked. Import it raw at 0x1000, auto-analyse it, then run
+`C6000ResultTimingTest.java CASES.tsv`, which needs `C6000ParallelInputsTest.java` beside
+it: registers must match the cycle counts, a second analysis must change nothing, and the
+C must subtract the old pointer from the loaded word (SPRUFE8B 4.2).
+
 `tests/fixtures/dm6446-profile.py IMAGE` reads the DM6446 `INTGEN` register. Import it
 raw at 0x1000 as `C6000:LE:32:dm6446`, auto-analyse it, then run
 `C6000Dm6446ProfileTest.java`: the device's blocks and register names must exist and the

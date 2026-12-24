@@ -1068,7 +1068,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 	}
 
 	/** Cycles beyond the first that an instruction idles its execute packet. */
-	private static int extraCycles(Program program, Instruction insn) {
+	static int extraCycles(Program program, Instruction insn) {
 		String op = baseName(insn);
 		// SPRUFE8B 3.10.2.2: PROT inserts four idle cycles for loads,
 		// including full-width loads inside a header-based fetch packet.

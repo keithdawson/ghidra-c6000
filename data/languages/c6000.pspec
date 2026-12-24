@@ -28,6 +28,12 @@
     <register name="c_in_save_pair" hidden="true"/>
     <register name="c_in_read_reg" hidden="true"/>
     <register name="c_in_read_pair" hidden="true"/>
+    <register name="c_out_hold" hidden="true"/>
+    <register name="c_out_land" hidden="true"/>
+    <register name="c_out_hold_pair" hidden="true"/>
+    <register name="c_out_hold_if" hidden="true"/>
+    <register name="c_out_land_pair" hidden="true"/>
+    <register name="c_out_land_if" hidden="true"/>
     <register name="A0_PRIOR" hidden="true"/>
     <register name="A1_PRIOR" hidden="true"/>
     <register name="A2_PRIOR" hidden="true"/>
@@ -124,6 +130,103 @@
     <register name="B27_B26_PRIOR" hidden="true"/>
     <register name="B29_B28_PRIOR" hidden="true"/>
     <register name="B31_B30_PRIOR" hidden="true"/>
+    <register name="A0_NEXT" hidden="true"/>
+    <register name="A1_NEXT" hidden="true"/>
+    <register name="A2_NEXT" hidden="true"/>
+    <register name="A3_NEXT" hidden="true"/>
+    <register name="A4_NEXT" hidden="true"/>
+    <register name="A5_NEXT" hidden="true"/>
+    <register name="A6_NEXT" hidden="true"/>
+    <register name="A7_NEXT" hidden="true"/>
+    <register name="A8_NEXT" hidden="true"/>
+    <register name="A9_NEXT" hidden="true"/>
+    <register name="A10_NEXT" hidden="true"/>
+    <register name="A11_NEXT" hidden="true"/>
+    <register name="A12_NEXT" hidden="true"/>
+    <register name="A13_NEXT" hidden="true"/>
+    <register name="A14_NEXT" hidden="true"/>
+    <register name="A15_NEXT" hidden="true"/>
+    <register name="A16_NEXT" hidden="true"/>
+    <register name="A17_NEXT" hidden="true"/>
+    <register name="A18_NEXT" hidden="true"/>
+    <register name="A19_NEXT" hidden="true"/>
+    <register name="A20_NEXT" hidden="true"/>
+    <register name="A21_NEXT" hidden="true"/>
+    <register name="A22_NEXT" hidden="true"/>
+    <register name="A23_NEXT" hidden="true"/>
+    <register name="A24_NEXT" hidden="true"/>
+    <register name="A25_NEXT" hidden="true"/>
+    <register name="A26_NEXT" hidden="true"/>
+    <register name="A27_NEXT" hidden="true"/>
+    <register name="A28_NEXT" hidden="true"/>
+    <register name="A29_NEXT" hidden="true"/>
+    <register name="A30_NEXT" hidden="true"/>
+    <register name="A31_NEXT" hidden="true"/>
+    <register name="B0_NEXT" hidden="true"/>
+    <register name="B1_NEXT" hidden="true"/>
+    <register name="B2_NEXT" hidden="true"/>
+    <register name="B3_NEXT" hidden="true"/>
+    <register name="B4_NEXT" hidden="true"/>
+    <register name="B5_NEXT" hidden="true"/>
+    <register name="B6_NEXT" hidden="true"/>
+    <register name="B7_NEXT" hidden="true"/>
+    <register name="B8_NEXT" hidden="true"/>
+    <register name="B9_NEXT" hidden="true"/>
+    <register name="B10_NEXT" hidden="true"/>
+    <register name="B11_NEXT" hidden="true"/>
+    <register name="B12_NEXT" hidden="true"/>
+    <register name="B13_NEXT" hidden="true"/>
+    <register name="B14_NEXT" hidden="true"/>
+    <register name="B15_NEXT" hidden="true"/>
+    <register name="B16_NEXT" hidden="true"/>
+    <register name="B17_NEXT" hidden="true"/>
+    <register name="B18_NEXT" hidden="true"/>
+    <register name="B19_NEXT" hidden="true"/>
+    <register name="B20_NEXT" hidden="true"/>
+    <register name="B21_NEXT" hidden="true"/>
+    <register name="B22_NEXT" hidden="true"/>
+    <register name="B23_NEXT" hidden="true"/>
+    <register name="B24_NEXT" hidden="true"/>
+    <register name="B25_NEXT" hidden="true"/>
+    <register name="B26_NEXT" hidden="true"/>
+    <register name="B27_NEXT" hidden="true"/>
+    <register name="B28_NEXT" hidden="true"/>
+    <register name="B29_NEXT" hidden="true"/>
+    <register name="B30_NEXT" hidden="true"/>
+    <register name="B31_NEXT" hidden="true"/>
+    <register name="A1_A0_NEXT" hidden="true"/>
+    <register name="A3_A2_NEXT" hidden="true"/>
+    <register name="A5_A4_NEXT" hidden="true"/>
+    <register name="A7_A6_NEXT" hidden="true"/>
+    <register name="A9_A8_NEXT" hidden="true"/>
+    <register name="A11_A10_NEXT" hidden="true"/>
+    <register name="A13_A12_NEXT" hidden="true"/>
+    <register name="A15_A14_NEXT" hidden="true"/>
+    <register name="A17_A16_NEXT" hidden="true"/>
+    <register name="A19_A18_NEXT" hidden="true"/>
+    <register name="A21_A20_NEXT" hidden="true"/>
+    <register name="A23_A22_NEXT" hidden="true"/>
+    <register name="A25_A24_NEXT" hidden="true"/>
+    <register name="A27_A26_NEXT" hidden="true"/>
+    <register name="A29_A28_NEXT" hidden="true"/>
+    <register name="A31_A30_NEXT" hidden="true"/>
+    <register name="B1_B0_NEXT" hidden="true"/>
+    <register name="B3_B2_NEXT" hidden="true"/>
+    <register name="B5_B4_NEXT" hidden="true"/>
+    <register name="B7_B6_NEXT" hidden="true"/>
+    <register name="B9_B8_NEXT" hidden="true"/>
+    <register name="B11_B10_NEXT" hidden="true"/>
+    <register name="B13_B12_NEXT" hidden="true"/>
+    <register name="B15_B14_NEXT" hidden="true"/>
+    <register name="B17_B16_NEXT" hidden="true"/>
+    <register name="B19_B18_NEXT" hidden="true"/>
+    <register name="B21_B20_NEXT" hidden="true"/>
+    <register name="B23_B22_NEXT" hidden="true"/>
+    <register name="B25_B24_NEXT" hidden="true"/>
+    <register name="B27_B26_NEXT" hidden="true"/>
+    <register name="B29_B28_NEXT" hidden="true"/>
+    <register name="B31_B30_NEXT" hidden="true"/>
+    <register name="NEXT_RUNS" hidden="true"/>
     <register name="C6000_PIPE_RET" hidden="true"/>
     <register name="C6000_PIPE_ILC" hidden="true"/>
     <register name="C6000_PIPE_RILC" hidden="true"/>

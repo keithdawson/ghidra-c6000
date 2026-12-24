@@ -16,9 +16,9 @@ import ghidra.program.model.lang.RegisterValue;
 import ghidra.program.model.listing.Function;
 
 public class C6000ParallelInputsTest extends GhidraScript {
-	private final List<String> failures = new ArrayList<>();
+	protected final List<String> failures = new ArrayList<>();
 
-	private static long hex(String value) {
+	protected static long hex(String value) {
 		return Long.parseUnsignedLong(value, 16);
 	}
 
@@ -45,7 +45,7 @@ public class C6000ParallelInputsTest extends GhidraScript {
 		println("C6000_PARALLEL_INPUTS_OK cases=" + rows.size());
 	}
 
-	private void check(String[] f) throws Exception {
+	protected void check(String[] f) throws Exception {
 		Address start = toAddr(hex(f[1]));
 		if (getInstructionAt(start) == null) {
 			new DisassembleCommand(start, null, true).applyTo(currentProgram, monitor);

@@ -107,10 +107,10 @@ CASES = [
 ]
 
 
-def build(be):
+def build(be, cases=CASES):
     image = bytearray(DATA + 0x40 - BASE)
     rows = []
-    for index, (name, code, steps, reached, inputs, registers, words) in enumerate(CASES):
+    for index, (name, code, steps, reached, inputs, registers, words) in enumerate(cases):
         at = index * SLOT
         assert len(code) * 4 <= SLOT, name
         struct.pack_into(f"{'>' if be else '<'}{len(code)}I", image, at, *code)

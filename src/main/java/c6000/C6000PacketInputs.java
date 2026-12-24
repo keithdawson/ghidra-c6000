@@ -44,7 +44,7 @@ final class C6000PacketInputs {
     /** Packet inputs in the context register; all zero decodes the plain instruction. */
     private static final List<String> FIELDS =
         List.of("c_in_save", "c_in_read", "c_in_guard", "c_in_save_reg", "c_in_read_reg",
-            "c_in_late", "c_in_late_creg", "c_in_late_z");
+            "c_in_late", "c_in_late_creg", "c_in_late_z", "c_out_hold", "c_out_land");
 
     static final int WORD = 1, PAIR = 2, FINAL = 3;
 
@@ -52,32 +52,40 @@ final class C6000PacketInputs {
     private static final Set<String> LATE_ODD_READS = Set.of("ADDDP", "SUBDP", "CMPEQDP",
         "CMPGTDP", "CMPLTDP", "MPYDP", "MPYSPDP");
 
+    /** SPRUFE8B 4.2.6-4.2.16: the low result word lands one cycle before the high one. */
+    private static final Set<String> SPLIT_RESULTS = Set.of("ADDDP", "SUBDP", "MPYDP", "MPYSPDP",
+        "MPYSP2DP", "MPYID", "INTDP", "INTDPU", "SPDP", "ABSDP", "RCPDP", "RSQRDP");
+
     /** Predicate registers in creg order from 1, SPRUFE8B Table 3-9, as register words. */
     private static final List<Integer> CREG = List.of(32, 33, 34, 1, 2, 0);
 
     private static final int MAX_CACHED = 1 << 16;
 
     /** Register words are numbered A0-A31, B0-B31. */
-    private record Effects(BitSet reads, BitSet writes, int guard, boolean inverted,
-            boolean flow, boolean late, boolean updates) { }
+    record Effects(BitSet reads, BitSet writes, int guard, boolean inverted,
+            boolean flow, boolean late, boolean updates, BitSet delayed, int delay,
+            boolean lateReads, boolean split) { }
 
     /** Context for one instruction, in the order of FIELDS. */
     private static final class Marks {
         int save, read, guard, saveRegister, readRegister, late, lateCreg, lateZ;
 
         int[] values() {
-            return new int[] { save, read, guard, saveRegister, readRegister, late, lateCreg, lateZ };
+            return new int[] { save, read, guard, saveRegister, readRegister, late, lateCreg, lateZ, 0, 0 };
         }
     }
 
     private final Program program;
     private final Register[] fields;
+    private final Register hold, land;
     private final long[] banks = new long[2];
     private final Map<List<Object>, Effects> decoded = new HashMap<>();
 
-    private C6000PacketInputs(Program program) {
+    C6000PacketInputs(Program program) {
         this.program = program;
         fields = FIELDS.stream().map(program::getRegister).toArray(Register[]::new);
+        hold = program.getRegister("c_out_hold");
+        land = program.getRegister("c_out_land");
         for (int bank = 0; bank < 2; bank++) {
             banks[bank] = Math.min(offset(bank == 0 ? "A0" : "B0"), offset(bank == 0 ? "A1" : "B1"));
         }
@@ -96,28 +104,54 @@ final class C6000PacketInputs {
 
     /**
      * Registers the instruction itself writes. Its p-code also puts back the register
-     * whose prior value it borrowed, which is not a result.
+     * whose prior value it borrowed, and can land another instruction's result.
      */
     static List<Object> results(Instruction instruction) {
         var results = new ArrayList<Object>(List.of(instruction.getResultObjects()));
         // A native delay carrier also lists its followers' results.
         if (instruction.getDelaySlotDepth() != 0) return results;
         Program program = instruction.getProgram();
-        BigInteger mode = instruction.getValue(program.getRegister("c_in_read"), false);
-        if (mode == null || (mode.intValue() != WORD && mode.intValue() != PAIR)) return results;
-        BigInteger index = instruction.getValue(program.getRegister("c_in_read_reg"), false);
-        if (index == null) return results;
-        int number = index.intValue();
+        boolean lands = field(instruction, "c_out_land") != 0;
+        int mode = lands ? field(instruction, "c_out_land_pair") + WORD : field(instruction, "c_in_read");
+        if (mode != WORD && mode != PAIR) return results;
+        int number = field(instruction, "c_in_read_reg");
+        // The instruction may also write the register itself, before the other result lands.
+        if (lands && writesItself(instruction, (number < 32 ? "A" : "B") + (number & 31), mode)) return results;
         String bank = number < 32 ? "A" : "B";
         int first = number & 31;
         results.removeIf(result -> {
-            for (int i = first; i < first + (mode.intValue() == PAIR ? 2 : 1); i++) {
+            for (int i = first; i < first + (mode == PAIR ? 2 : 1); i++) {
                 if (result.equals(program.getRegister(bank + i))) return true;
             }
-            return mode.intValue() == PAIR &&
+            return mode == PAIR &&
                 result.equals(program.getRegister(bank + (first + 1) + "_" + bank + first));
         });
         return results;
+    }
+
+    /** Whether p-code other than the landing copy writes the register or the pair from it. */
+    private static boolean writesItself(Instruction instruction, String low, int words) {
+        Program program = instruction.getProgram();
+        int next = Integer.parseInt(low.substring(1)) + words - 1;
+        Register first = program.getRegister(low), last = program.getRegister(low.charAt(0) + "" + next);
+        Register held = program.getRegister(low + "_NEXT"), heldLast = program.getRegister(last.getName() + "_NEXT");
+        for (PcodeOp op : instruction.getPcode()) {
+            Varnode output = op.getOutput();
+            if (output == null || !overlaps(output, first) && !overlaps(output, last)) continue;
+            Varnode input = op.getInput(0);
+            if (op.getOpcode() != PcodeOp.COPY || !overlaps(input, held) && !overlaps(input, heldLast)) return true;
+        }
+        return false;
+    }
+
+    private static boolean overlaps(Varnode node, Register register) {
+        return node.intersects(new Varnode(register.getAddress(), register.getMinimumByteSize()));
+    }
+
+    /** A context field of the instruction; unset bits are zero. */
+    private static int field(Instruction instruction, String name) {
+        BigInteger value = instruction.getValue(instruction.getProgram().getRegister(name), false);
+        return value == null ? 0 : value.intValue();
     }
 
     /** Mark every execute packet that starts in or extends into the primed fetch packets. */
@@ -187,6 +221,8 @@ final class C6000PacketInputs {
         if (!changed) return;
         for (Address at : packet) {
             if (program.getListing().getInstructionContaining(at) != null) return;
+            // C6000ResultTiming marked this packet together with another one.
+            if (value(at, hold) != 0 || value(at, land) != 0) return;
         }
         for (int i = 0; i < packet.size(); i++) {
             int[] wanted = plan.isEmpty() ? new int[fields.length] : plan.get(i).values();
@@ -353,7 +389,8 @@ final class C6000PacketInputs {
         return -1;
     }
 
-    private Effects effects(Address at) throws Exception {
+    /** What the plain instruction at this address reads and writes, or null if it does not decode. */
+    Effects effects(Address at) throws Exception {
         var context = new ProcessorContextImpl(program.getLanguage());
         var physical = C6000PacketContext.physicalDecodeFields(program, at);
         int length = C6000ExecutionPackets.instructionLengthAt(program, at);
@@ -414,11 +451,22 @@ final class C6000PacketInputs {
         var flow = instruction.getFlowType();
         // The link register of CALLP is written after its followers have run.
         if (flow.isCall()) writes.clear();
+        // Results that land after E1. A load's last operand is its data; it also writes its base in E1.
+        int delay = flow.isCall() ? 0 : C6000CallAnalyzer.resultDelay(instruction);
+        var delayed = new BitSet();
+        if (delay > 0 && operation.startsWith("LD")) {
+            Register data = instruction.getRegister(instruction.getNumOperands() - 1);
+            if (data != null) {
+                words(new Varnode(data.getAddress(), data.getMinimumByteSize()), delayed, null);
+            }
+        }
+        else if (delay > 0) delayed.or(writes);
         return new Effects(reads, writes, guard, inverted,
             flow.isJump() || flow.isCall() || flow.isTerminal(),
             operation.startsWith("LD") || name.contains(".M"),
             // The base register of an updating access is written in E1, not with the data.
-            instruction.toString().contains("++") || instruction.toString().contains("--"));
+            instruction.toString().contains("++") || instruction.toString().contains("--"),
+            delayed, delay, LATE_ODD_READS.contains(operation), SPLIT_RESULTS.contains(operation));
     }
 
     private void words(Varnode node, BitSet into, BitSet except) {

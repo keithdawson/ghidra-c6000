@@ -110,9 +110,21 @@ instruction's results with `C6000PacketInputs.results`, which leaves out the reg
 reader puts back. [Limitations](limitations.md#packet-timing-and-control-flow) lists what
 is not covered.
 
-Ordinary result latencies are not scheduled. Supported
-functions can instead use an explicitly enabled
-[exact packet schedule](pipeline-schedules.md), with a proved entry contract.
+A load writes in E5 and a multiply in E2 or E4 (SPRUFE8B 4.2), but default p-code writes at
+once. `C6000ResultTimingAnalyzer` runs on functions after their delay windows are laid.
+`C6000ResultTiming` follows the straight path from each load or multiply, and where an
+instruction still needs the old value it sets `c_out_hold` on the producer and `c_out_land`
+on a later instruction. The producer then holds its result in a hidden `*_NEXT` register
+and the later one writes it after its own effects. The landing instruction is the first
+free one from the last that needs the old value, not necessarily the one of the landing
+cycle, because nothing between the two can tell. If a predicated producer's register is
+written in between, `NEXT_RUNS` records whether it ran. These fields share bits with
+`c_in_late_*` and the register fields of `c_in_*`, so they apply only where `c_in_late` is 0.
+Repeating the analysis sets the marks afresh.
+
+Functions that need every latency can instead use an explicitly enabled
+[exact packet schedule](pipeline-schedules.md), with a proved entry contract; result
+timing skips those.
 
 ### Native delay windows
 

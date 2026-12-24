@@ -10,7 +10,8 @@ Normal Ghidra decompilation can consume an explicitly reviewed complete closed-c
 schedule through `enableClosedCalls`. This is an opt-in function-level capability.
 Installing the extension, importing an image or migrating its language version does
 not create entry proofs or activate schedules across the image. Default instruction
-lifting still omits a result's actual latency.
+lifting delays a load or multiply result only on straight paths, as described
+[below](#packet-timing-and-control-flow).
 
 The call model accepts one to sixteen sequential nonrecursive leaf calls, including
 repeated callees, proved register destinations, split return links and supported
@@ -101,7 +102,7 @@ falls into.
 
 | Model | Supported behavior | Boundary |
 |---|---|---|
-| Default instruction p-code | Instruction effects and proved native B/BNOP/CALLP delay windows. | Parallel instructions read the packet's prior register values, except as listed below; ordinary writeback latency is not scheduled. |
+| Default instruction p-code | Instruction effects and proved native B/BNOP/CALLP delay windows. | Parallel instructions read the packet's prior register values, and code after a load or multiply reads the old value until the result lands, except as listed below. |
 | [Exact packet schedules](pipeline-schedules.md) | Supported parallel reads, pending branches and register/memory/status phases through E10; normal software loops. | Reviewed drained entry and incoming E1 hazards; only unchanged recorded contracts activate automatically. Unsupported or stale contracts are refused. |
 | [Loop replay](software-loop-conformance.md) | Buffer issue order, masks, loop counters and supported drain/restart behavior. | Does not execute instruction p-code, retire writes or enter interrupt handlers. |
 | Closed-call schedules | Pending effects through explicitly proved caller/callee boundaries; normal decompiler injection for complete reviewed callers. | Sequential leaf calls and pinned ownership/entry assumptions; explicit activation only. |
@@ -116,12 +117,27 @@ Default p-code still shows a parallel result too early when:
 * the value is in a control register or in memory, such as a load parallel with a store
   to the same address.
 
+`C6000 Result Timing` delays a load or multiply result when a later instruction still uses
+the register's old value (SPRUFE8B 4.2). It covers functions, along one straight path from
+the load or multiply. The result still shows at once, so code may use it too early, when:
+
+* it is still pending at a branch's target, at an address other flow reaches, or in a
+  software loop, as in loops that load the next iteration's value before branching back;
+* it lands in the same cycle as another write of the register, or a double-precision
+  operand or result spans the landing cycle;
+* a load parallel with a default value for its register keeps its result, but an
+  instruction in between reads the default;
+* each instruction that could show it already shows another result or uses a prior value,
+  or two results that need the hidden "did it run" flag overlap;
+* it comes from `SSHVL` or `SSHVR`, whose latency is not confirmed.
+
 An unpredicated load or multiply parallel with a single-cycle write of the same register
-keeps only the single-cycle value. Programs analysed before this model was added keep their
-old p-code: import the file again to use it.
+then keeps only the single-cycle value. Programs analysed before these models were added
+keep their old p-code: import the file again to use them.
 
 Native delay recovery remains conservative for nested transfers, register-target
-predicated branches that are not calls, and BDEC/BPOS. Ghidra's stock instruction-step
+predicated branches that are not calls, and BDEC/BPOS: those transfer before their delay
+slots, so a loop closed by one appears without the last five cycles of its body. Ghidra's stock instruction-step
 emulator can fail on mixed-width delay windows; direct listing p-code execution and
 native decompilation have separate checks. A native window that a jump from outside
 enters decompiles correctly with an "overlaps instruction" warning, but Ghidra 12.2

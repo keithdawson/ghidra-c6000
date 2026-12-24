@@ -95,8 +95,9 @@ available independently of this optional GUI plugin.
 Main limitations:
 
 - Parallel instructions read the register values from before their packet, with a few
-  [exceptions](docs/limitations.md#packet-timing-and-control-flow). Result latency
-  requires a supported, explicitly enabled
+  [exceptions](docs/limitations.md#packet-timing-and-control-flow). Load and
+  multiply results appear after the code that still uses the old value on straight paths
+  only; loops and other paths require a supported, explicitly enabled
   [exact packet schedule](docs/pipeline-schedules.md) with a proved entry contract.
   Proven unconditional B/BNOP windows and CALLP packet companions use native
   delay p-code; see the documented mixed-width emulator limitation.

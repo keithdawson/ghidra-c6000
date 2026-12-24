@@ -19,6 +19,10 @@
 
 ### Fixed
 
+* `C6000 Result Timing` shows a load or multiply result only after the instructions that
+  still use the register's old value, on straight paths within a function (SPRUFE8B 4.2).
+  Default p-code wrote it at once, so C could use a value a few cycles too early. Results
+  still pending at a branch target, a join or in a loop keep landing at once.
 * Instructions in one execute packet now read the general registers and predicates as
   they were before the packet, so a parallel swap or `SUB A1,1,A1 || [A1] B` decompiles
   correctly without an exact schedule (SPRUFE8B 3.5, 4.2). A predicated load parallel with

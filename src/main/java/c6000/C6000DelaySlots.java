@@ -9,6 +9,7 @@ import ghidra.program.disassemble.Disassembler;
 import ghidra.program.model.address.*;
 import ghidra.program.model.lang.InstructionPrototype;
 import ghidra.program.model.lang.ProcessorContextImpl;
+import ghidra.program.model.lang.Register;
 import ghidra.program.model.lang.RegisterValue;
 import ghidra.program.model.listing.*;
 import ghidra.program.model.mem.DumbMemBufferImpl;
@@ -619,6 +620,41 @@ public final class C6000DelaySlots {
                 body.add(at,window.end());window.owner().setBody(body);added=body.getNumAddresses()-before;
             }
             return new Repair(at.toString(),window.end().toString(),bytes,oldDepth,branch.getDelaySlotDepth(),added);
+        }
+        catch (Exception failure) {
+            throw undo.putBack(failure);
+        }
+    }
+
+    /**
+     * Decode the instruction at at, with its native delay window if it has one, under changed
+     * context: a value for each register at each address. On failure everything is put back.
+     */
+    static void redecode(Program p, Address at, Map<Address, Map<Register, Integer>> marks) throws Exception {
+        var listing = p.getListing();
+        var original = listing.getInstructionAt(at);
+        int bytes = original.getPrototype().getDelaySlotByteCount();
+        Address end = original.getMaxAddress().add(bytes);
+        FlowOverride override = original.getFlowOverride();
+        List<SavedInstruction> saved = snapshot(p, at, end);
+        var undo = Undo.of(p, at, end, override, saved);
+        listing.clearCodeUnits(at, end, false);
+        try {
+            for (var entry : marks.entrySet()) for (var mark : entry.getValue().entrySet())
+                p.getProgramContext().setValue(mark.getKey(), entry.getKey(), entry.getKey(),
+                    BigInteger.valueOf(mark.getValue()));
+            // Never polled: a cancel here would leave the window half decoded.
+            Disassembler.getDisassembler(p, TaskMonitor.DUMMY, null).disassemble(at, new AddressSet(at, end), false);
+            for (var unit : undo.units()) {
+                var now = listing.getInstructionAt(unit.at());
+                if (now == null || now.getLength() != (unit.length() != 0 ? unit.length() : unit.prototype().getLength()))
+                    throw new IllegalStateException("could not re-decode " + unit.at());
+            }
+            var branch = listing.getInstructionAt(at);
+            if (branch.getPrototype().getDelaySlotByteCount() != bytes)
+                throw new IllegalStateException("delay window changed at " + at);
+            branch.setFlowOverride(override);
+            restore(p, at, saved, false, null);
         }
         catch (Exception failure) {
             throw undo.putBack(failure);

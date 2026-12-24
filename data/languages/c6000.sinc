@@ -100,6 +100,42 @@ define register offset=0x5000 size=8
     B13_B12_PRIOR B15_B14_PRIOR B17_B16_PRIOR B19_B18_PRIOR B21_B20_PRIOR B23_B22_PRIOR
     B25_B24_PRIOR B27_B26_PRIOR B29_B28_PRIOR B31_B30_PRIOR ];
 
+# Results of loads and multiplies that land after a later instruction has read or written
+# the register (SPRUFE8B 4.2). C6000ResultTiming marks them; see c_out_* below.
+@if ENDIAN == "big"
+define register offset=0x6000 size=4
+  [ A1_NEXT A0_NEXT A3_NEXT A2_NEXT A5_NEXT A4_NEXT A7_NEXT A6_NEXT
+    A9_NEXT A8_NEXT A11_NEXT A10_NEXT A13_NEXT A12_NEXT A15_NEXT A14_NEXT
+    A17_NEXT A16_NEXT A19_NEXT A18_NEXT A21_NEXT A20_NEXT A23_NEXT A22_NEXT
+    A25_NEXT A24_NEXT A27_NEXT A26_NEXT A29_NEXT A28_NEXT A31_NEXT A30_NEXT ];
+define register offset=0x7000 size=4
+  [ B1_NEXT B0_NEXT B3_NEXT B2_NEXT B5_NEXT B4_NEXT B7_NEXT B6_NEXT
+    B9_NEXT B8_NEXT B11_NEXT B10_NEXT B13_NEXT B12_NEXT B15_NEXT B14_NEXT
+    B17_NEXT B16_NEXT B19_NEXT B18_NEXT B21_NEXT B20_NEXT B23_NEXT B22_NEXT
+    B25_NEXT B24_NEXT B27_NEXT B26_NEXT B29_NEXT B28_NEXT B31_NEXT B30_NEXT ];
+@else
+define register offset=0x6000 size=4
+  [ A0_NEXT A1_NEXT A2_NEXT A3_NEXT A4_NEXT A5_NEXT A6_NEXT A7_NEXT
+    A8_NEXT A9_NEXT A10_NEXT A11_NEXT A12_NEXT A13_NEXT A14_NEXT A15_NEXT
+    A16_NEXT A17_NEXT A18_NEXT A19_NEXT A20_NEXT A21_NEXT A22_NEXT A23_NEXT
+    A24_NEXT A25_NEXT A26_NEXT A27_NEXT A28_NEXT A29_NEXT A30_NEXT A31_NEXT ];
+define register offset=0x7000 size=4
+  [ B0_NEXT B1_NEXT B2_NEXT B3_NEXT B4_NEXT B5_NEXT B6_NEXT B7_NEXT
+    B8_NEXT B9_NEXT B10_NEXT B11_NEXT B12_NEXT B13_NEXT B14_NEXT B15_NEXT
+    B16_NEXT B17_NEXT B18_NEXT B19_NEXT B20_NEXT B21_NEXT B22_NEXT B23_NEXT
+    B24_NEXT B25_NEXT B26_NEXT B27_NEXT B28_NEXT B29_NEXT B30_NEXT B31_NEXT ];
+@endif
+define register offset=0x6000 size=8
+  [ A1_A0_NEXT A3_A2_NEXT A5_A4_NEXT A7_A6_NEXT A9_A8_NEXT A11_A10_NEXT
+    A13_A12_NEXT A15_A14_NEXT A17_A16_NEXT A19_A18_NEXT A21_A20_NEXT A23_A22_NEXT
+    A25_A24_NEXT A27_A26_NEXT A29_A28_NEXT A31_A30_NEXT ];
+define register offset=0x7000 size=8
+  [ B1_B0_NEXT B3_B2_NEXT B5_B4_NEXT B7_B6_NEXT B9_B8_NEXT B11_B10_NEXT
+    B13_B12_NEXT B15_B14_NEXT B17_B16_NEXT B19_B18_NEXT B21_B20_NEXT B23_B22_NEXT
+    B25_B24_NEXT B27_B26_NEXT B29_B28_NEXT B31_B30_NEXT ];
+# Whether the predicated instruction whose result is held did run.
+define register offset=0x3300 size=1 [ NEXT_RUNS ];
+
 # ---------------------------------------------------------------------------
 # Control registers
 #
@@ -157,6 +193,14 @@ define context contextreg
   c_in_read_pair = (54,58) noflow
   c_in_late_creg = (60,62) noflow
   c_in_late_z    = (63,63) noflow
+  # Late results, set by C6000ResultTiming only where c_in_late is 0. The held register is
+  # c_in_save_reg or its pair, the landing one c_in_read_reg or its pair.
+  c_out_hold = (30,30) noflow # this instruction's result waits in *_NEXT
+  c_out_land = (31,31) noflow # a held result lands after this instruction
+  c_out_hold_pair = (60,60) noflow
+  c_out_hold_if   = (61,61) noflow # keep whether the predicate held, for the landing
+  c_out_land_pair = (62,62) noflow
+  c_out_land_if   = (63,63) noflow # land only if it did
 @if ENDIAN == "big"
 @include "c6000_compact_context.sinc"
 @endif
@@ -618,32 +662,50 @@ define pcodeop c6000_pipeline;
 # The unreachable explicit build prevents SLEIGH from implicitly building the
 # operand BEFORE the userop. The native return hides the physical CFG; dynamic
 # injection supplies the exact scheduled CFG and its captured return target.
-:^instruction is c_schedule_entry=1 & instruction [ c_schedule_entry=0; c_flow_delay=0; c_in_save=0; c_in_read=0; c_in_guard=0; c_in_late=0; ] { c6000_pipeline(); return [C6000_PIPE_RET]; build instruction; }
+:^instruction is c_schedule_entry=1 & instruction [ c_schedule_entry=0; c_flow_delay=0; c_in_save=0; c_in_read=0; c_in_guard=0; c_in_late=0; c_out_hold=0; c_out_land=0; ] { c6000_pipeline(); return [C6000_PIPE_RET]; build instruction; }
 @include "c6000_packet_inputs.sinc"
 # Parallel inputs (SPRUFE8B 3.5, 4.2). An instruction that overwrites a register its
 # packet still has to read keeps the prior value first. The later reader sees that
 # value in place of the register, then restores what the packet wrote, unless its own
 # result replaces it. C6000PacketInputs never marks a branch as a reader here: control
 # would leave before the restore.
-:^instruction is c_schedule_entry=0 & c_in_save=1 & InKeepWord & instruction [ c_in_save=0; ]
+:^instruction is c_schedule_entry=0 & c_out_land=0 & c_in_save=1 & InKeepWord & instruction [ c_in_save=0; ]
   { build InKeepWord; build instruction; }
-:^instruction is c_schedule_entry=0 & c_in_save=2 & InKeepPair & instruction [ c_in_save=0; ]
+:^instruction is c_schedule_entry=0 & c_out_land=0 & c_in_save=2 & InKeepPair & instruction [ c_in_save=0; ]
   { build InKeepPair; build instruction; }
-:^instruction is c_schedule_entry=0 & c_in_save=0 & c_in_late=0 & c_in_read=1 & InNowWord & InPriorWord & instruction [ c_in_read=0; ]
+:^instruction is c_schedule_entry=0 & c_out_land=0 & c_out_hold=0 & c_in_save=0 & c_in_late=0 & c_in_read=1 & InNowWord & InPriorWord & instruction [ c_in_read=0; ]
   { local written:4 = InNowWord; InNowWord = InPriorWord; build instruction; InNowWord = written; }
-:^instruction is c_schedule_entry=0 & c_in_save=0 & c_in_late=0 & c_in_read=2 & InNowPair & InPriorPair & instruction [ c_in_read=0; ]
+:^instruction is c_schedule_entry=0 & c_out_land=0 & c_out_hold=0 & c_in_save=0 & c_in_late=0 & c_in_read=2 & InNowPair & InPriorPair & instruction [ c_in_read=0; ]
   { local written:8 = InNowPair; InNowPair = InPriorPair; build instruction; InNowPair = written; }
-:^instruction is c_schedule_entry=0 & c_in_save=0 & c_in_late=0 & c_in_read=3 & InNowWord & InPriorWord & instruction [ c_in_read=0; ]
+:^instruction is c_schedule_entry=0 & c_out_land=0 & c_out_hold=0 & c_in_save=0 & c_in_late=0 & c_in_read=3 & InNowWord & InPriorWord & instruction [ c_in_read=0; ]
   { InNowWord = InPriorWord; build instruction; }
 # "[A0] LDW *A3,A4 || MVK 0,A4" loads over a default. The load is listed first but writes
 # in E5, so its result replaces this instruction's when its predicate holds.
-:^instruction is c_schedule_entry=0 & c_in_save=0 & c_in_late=1 & c_in_read=0 & InNowWord & InLateRuns & instruction [ c_in_late=0; ]
+:^instruction is c_schedule_entry=0 & c_out_land=0 & c_out_hold=0 & c_in_save=0 & c_in_late=1 & c_in_read=0 & InNowWord & InLateRuns & instruction [ c_in_late=0; ]
   { local landed:4 = InNowWord; local runs:1 = InLateRuns; build instruction;
     if (runs == 0) goto <done>; InNowWord = landed; <done> }
-:^instruction is c_schedule_entry=0 & c_in_save=0 & c_in_late=1 & c_in_read=3 & InNowWord & InPriorWord & InLateRuns & instruction [ c_in_late=0; c_in_read=0; ]
+:^instruction is c_schedule_entry=0 & c_out_land=0 & c_out_hold=0 & c_in_save=0 & c_in_late=1 & c_in_read=3 & InNowWord & InPriorWord & InLateRuns & instruction [ c_in_late=0; c_in_read=0; ]
   { local landed:4 = InNowWord; local runs:1 = InLateRuns; InNowWord = InPriorWord; build instruction;
     if (runs == 0) goto <done>; InNowWord = landed; <done> }
-with : c_schedule_entry=0 & c_in_save=0 & c_in_late=0 & c_in_read=0 {
+# Late results (SPRUFE8B 4.2). A result that lands while a later instruction still needs
+# the old register value waits in *_NEXT, and the last such instruction lands it.
+:^instruction is c_schedule_entry=0 & c_out_land=1 & c_out_land_pair=0 & c_out_land_if=0 & InNowWord & OutLandingWord & instruction [ c_out_land=0; ]
+  { build instruction; InNowWord = OutLandingWord; }
+:^instruction is c_schedule_entry=0 & c_out_land=1 & c_out_land_pair=0 & c_out_land_if=1 & InNowWord & OutLandingWord & instruction [ c_out_land=0; ]
+  { build instruction; if (NEXT_RUNS == 0) goto <done>; InNowWord = OutLandingWord; <done> }
+:^instruction is c_schedule_entry=0 & c_out_land=0 & c_in_save=0 & c_out_hold=1 & c_out_hold_pair=0 & c_out_hold_if=0 & OutNowWord & OutHeldWord & instruction [ c_out_hold=0; ]
+  { local old:4 = OutNowWord; build instruction; OutHeldWord = OutNowWord; OutNowWord = old; }
+:^instruction is c_schedule_entry=0 & c_out_land=0 & c_in_save=0 & c_out_hold=1 & c_out_hold_pair=0 & c_out_hold_if=1 & c_is16=0 & Cond & OutNowWord & OutHeldWord & instruction [ c_out_hold=0; ]
+  { NEXT_RUNS = Cond; local old:4 = OutNowWord; build instruction; OutHeldWord = OutNowWord; OutNowWord = old; }
+:^instruction is c_schedule_entry=0 & c_out_land=1 & c_out_land_pair=1 & c_out_land_if=0 & InNowPair & OutLandingPair & instruction [ c_out_land=0; ]
+  { build instruction; InNowPair = OutLandingPair; }
+:^instruction is c_schedule_entry=0 & c_out_land=1 & c_out_land_pair=1 & c_out_land_if=1 & InNowPair & OutLandingPair & instruction [ c_out_land=0; ]
+  { build instruction; if (NEXT_RUNS == 0) goto <done>; InNowPair = OutLandingPair; <done> }
+:^instruction is c_schedule_entry=0 & c_out_land=0 & c_in_save=0 & c_out_hold=1 & c_out_hold_pair=1 & c_out_hold_if=0 & OutNowPair & OutHeldPair & instruction [ c_out_hold=0; ]
+  { local old:8 = OutNowPair; build instruction; OutHeldPair = OutNowPair; OutNowPair = old; }
+:^instruction is c_schedule_entry=0 & c_out_land=0 & c_in_save=0 & c_out_hold=1 & c_out_hold_pair=1 & c_out_hold_if=1 & c_is16=0 & Cond & OutNowPair & OutHeldPair & instruction [ c_out_hold=0; ]
+  { NEXT_RUNS = Cond; local old:8 = OutNowPair; build instruction; OutHeldPair = OutNowPair; OutNowPair = old; }
+with : c_schedule_entry=0 & c_out_land=0 & c_out_hold=0 & c_in_save=0 & c_in_late=0 & c_in_read=0 {
 # Figure F-8 pointer branches use op=110 (IRP) or 111 (NRP).
 # The op field overlaps the five-bit register field of Figure F-7; match
 # these fully encoded forms before the general B-register constructors.
