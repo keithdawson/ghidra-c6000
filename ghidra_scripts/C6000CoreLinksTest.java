@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: Apache-2.0
+// @category C6000
+// Find the DSPLink handoffs of tests/fixtures/core-links.py. Usage: <arm.bin> <symbols.tsv>.
+
+import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.TreeSet;
+
+import c6000.C6000CoreLinks;
+import ghidra.app.cmd.disassemble.DisassembleCommand;
+import ghidra.app.cmd.function.CreateFunctionCmd;
+import ghidra.app.script.GhidraScript;
+import ghidra.program.database.ProgramDB;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressSet;
+import ghidra.program.model.lang.LanguageID;
+import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.Program;
+import ghidra.program.model.symbol.SourceType;
+import ghidra.program.util.DefaultLanguageService;
+
+public class C6000CoreLinksTest extends GhidraScript {
+	private static final int CODE_SIZE = 0x200;
+	private int checks;
+
+	@Override
+	protected void run() throws Exception {
+		List<String> symbols = Files.readAllLines(Path.of(getScriptArgs()[1]));
+		name(currentProgram, "dsp", symbols);
+		analyzeChanges(currentProgram);
+		Program arm = arm(Files.readAllBytes(Path.of(getScriptArgs()[0])), symbols);
+		try {
+			long armVersion = arm.getModificationNumber(), dspVersion = currentProgram.getModificationNumber();
+			var result = C6000CoreLinks.find(arm, currentProgram, monitor);
+			require(armVersion == arm.getModificationNumber() && dspVersion == currentProgram.getModificationNumber(),
+				"the search changed a program");
+
+			var found = new TreeSet<String>();
+			for (var link : result.links()) {
+				found.add(String.join(" ", link.handoff(), link.direction().name(), link.arm().call(),
+					link.dsp().function(), link.dsp().call(), link.confidence().name()));
+				require(arm.getListing().getInstructionAt(link.arm().address()).getFlowType().isCall(), "ARM end is not a call: " + link);
+				require(getInstructionAt(link.dsp().address()) != null, "DSP end is not an instruction: " + link);
+			}
+			require(found.equals(new TreeSet<>(List.of(
+				"DSP start TO_DSP PROC_start _c_int00 entry point LIKELY",
+				"Channel 0 TO_DSP CHNL_issue execute SIO_reclaim LIKELY",
+				"Channel 1 TO_ARM CHNL_reclaim execute SIO_issue LIKELY",
+				"Channel 2 TO_ARM CHNL_reclaim direct SIO_put CERTAIN"))) && result.links().size() == 4,
+				"links: " + result.links() + " notes: " + result.notes());
+			require(result.notes().equals(List.of("ARM code uses channel 5, but no DSP stream call was found for it.")),
+				"notes: " + result.notes());
+
+			var map = result.map();
+			require(map.source().startsWith("DSPLink table at 00009010"), map.source());
+			require(map.regions().size() == 3, "regions: " + map.regions());
+			require(map.armToDsp(0x5c7f8010L).getAsLong() == 0x107f8010L, "ARM to DSP address");
+			require(map.dspToArm(0x10807fffL).getAsLong() == 0x5c807fffL, "DSP to ARM address");
+			require(map.dspToArm(0x10808000L).isEmpty(), "address past the end of a region");
+
+			try {
+				C6000CoreLinks.find(currentProgram, arm, monitor);
+				throw new AssertionError("accepted the programs in the wrong order");
+			}
+			catch (IllegalArgumentException expected) {
+				checks++;
+			}
+		}
+		finally {
+			arm.release(this);
+		}
+		println("C6000_CORE_LINKS_OK checks=" + checks);
+	}
+
+	private Program arm(byte[] image, List<String> symbols) throws Exception {
+		String endian = currentProgram.getLanguage().isBigEndian() ? "BE" : "LE";
+		var language = DefaultLanguageService.getLanguageService().getLanguage(new LanguageID("ARM:" + endian + ":32:v8"));
+		var program = new ProgramDB("arm", language, language.getDefaultCompilerSpec(), this);
+		int transaction = program.startTransaction("Synthetic ARM program");
+		try {
+			var space = program.getAddressFactory().getDefaultAddressSpace();
+			var code = Arrays.copyOf(image, CODE_SIZE);
+			var data = Arrays.copyOfRange(image, CODE_SIZE, image.length);
+			program.getMemory().createInitializedBlock("code", space.getAddress(0x8000),
+				new ByteArrayInputStream(code), code.length, monitor, false).setExecute(true);
+			program.getMemory().createInitializedBlock("data", space.getAddress(0x9000),
+				new ByteArrayInputStream(data), data.length, monitor, false);
+			name(program, "arm", symbols);
+		}
+		finally {
+			program.endTransaction(transaction, true);
+		}
+		return program;
+	}
+
+	private void name(Program program, String core, List<String> symbols) throws Exception {
+		for (String row : symbols) {
+			String[] f = row.split("\t");
+			if (!f[0].equals(core)) continue;
+			Address at = program.getAddressFactory().getDefaultAddressSpace().getAddress(Long.parseLong(f[2], 16));
+			new DisassembleCommand(new AddressSet(at), null, true).applyTo(program, monitor);
+			if (program.getFunctionManager().getFunctionAt(at) == null) new CreateFunctionCmd(at).applyTo(program, monitor);
+			Function function = program.getFunctionManager().getFunctionAt(at);
+			require(function != null, "no function at " + at);
+			function.setName(f[1], SourceType.USER_DEFINED);
+		}
+	}
+
+	private void require(boolean condition, String message) {
+		if (!condition) throw new AssertionError(message);
+		checks++;
+	}
+}

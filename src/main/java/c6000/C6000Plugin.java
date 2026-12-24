@@ -23,6 +23,7 @@ import ghidra.util.task.*;
     description = "Inspect C6000 processor timing, set raw-image entry points and review exact packet schedules in CodeBrowser")
 public final class C6000Plugin extends ProgramPlugin {
     private C6000Provider provider;
+    private C6000CoreLinksProvider coreLinks;
     private final List<ProgramContextAction> actions = new ArrayList<>();
     private final SwingUpdateManager updates = new SwingUpdateManager(100, 500, this::refresh);
     private final DomainObjectListener changes = event -> updates.update();
@@ -31,6 +32,7 @@ public final class C6000Plugin extends ProgramPlugin {
     public C6000Plugin(PluginTool tool) { super(tool); }
     @Override protected void init() {
         provider = new C6000Provider(this);
+        coreLinks = new C6000CoreLinksProvider(this);
         action("Show C6000 Processor Tools", "Processor Tools", false, context -> showProvider());
         action("Set C6000 Entry Point", "Set Entry Point Here", true, context -> {
             Program program = context.getProgram();Address address = address(context);
@@ -137,9 +139,11 @@ public final class C6000Plugin extends ProgramPlugin {
         if (current == null || !current.getEntryPoint().equals(entry)) return;
         showProvider();provider.message(result);
     }
-    private void refresh() { if (!disposed && provider != null) { provider.refresh();tool.contextChanged(provider); } }
+    private void refresh() { if (!disposed && provider != null) { provider.refresh();coreLinks.refresh();tool.contextChanged(provider); } }
     @Override protected void programActivated(Program program) { if (C6000PacketContext.isC6000(program)) program.addListener(changes);refresh(); }
     @Override protected void programDeactivated(Program program) { program.removeListener(changes);updates.update(); }
+    @Override protected void programClosed(Program program) { updates.update(); }
+    @Override protected void programOpened(Program program) { updates.update(); }
     @Override protected void locationChanged(ProgramLocation location) { updates.update(); }
     @Override protected void dispose() {
         disposed = true;
@@ -148,6 +152,7 @@ public final class C6000Plugin extends ProgramPlugin {
         for (var action : actions) { tool.removeAction(action);action.dispose(); }
         actions.clear();
         if (provider != null) provider.removeFromTool();
+        if (coreLinks != null) coreLinks.dispose();
         super.dispose();
     }
 }
