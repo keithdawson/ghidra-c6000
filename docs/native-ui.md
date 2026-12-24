@@ -92,6 +92,44 @@ ownership, comments and references, and supports Undo. Ordinary lifting does not
 model the same packet parallelism or delayed effects. A stale review is never
 automatically disabled.
 
+## Follow handoffs between the ARM and the DSP
+
+DaVinci and OMAP devices pair the DSP with an ARM. Ghidra keeps one processor per
+program, so open the ARM program and the DSP program in one tool, analyze both, then
+choose **Analysis → C6000 → Cross-Core Links** and **Find links**. The search only reads.
+It matches the calls of TI DSPLink:
+
+| Handoff | ARM | DSP |
+| --- | --- | --- |
+| DSP start | `PROC_start` | program entry point |
+| Buffer to the DSP | `CHNL_issue` on channel *n* | `SIO_reclaim` or `SIO_get` on input stream `/dio_dsplink`*n* |
+| Buffer to the ARM | `CHNL_reclaim` on channel *n* | `SIO_issue` or `SIO_put` on output stream `/dio_dsplink`*n* |
+
+**C6000 → Go to Other Core** in the Listing and Decompiler context menus jumps across.
+If several places match, the panel lists them. A link is *Certain* when both ends name
+the channel, and *Likely* when it rests on an assumption: that `PROC_start` runs this DSP
+program, or that streams kept at the same structure offset are the same stream. Calls that
+could not be matched are counted under the table.
+
+Selecting a channel link lists the code that fills and reads its buffer, the filling core
+first. *Go to Other Core* works from that code too. The search starts from the variable
+that holds the buffer pointer (the `ChannelIOInfo` passed on the ARM, the `SIO` argument on
+the DSP), follows copies of it through global variables, and follows the buffer three calls
+deep. Structure fields are followed within one function only. *Passes it to* marks a
+function that could not be followed. A buffer that serves several channels has its code
+listed for each. Code that finds the buffer some other way, such as through a structure
+filled elsewhere, is missed.
+
+The **Memory map** tab translates between ARM physical and DSP addresses. It comes from
+the `LINKCFG_MemEntry` table in the ARM program, or else from the DM6446 data manual when
+the DSP program uses the `dm6446` language. ARM Linux code uses virtual addresses instead.
+
+Limits: the DSPLink and SIO functions need names, so name them first in a stripped
+program. The search does not cover other DSPLink services (`MSGQ`, `NOTIFY`, `POOL`),
+Codec Engine, direct `INTGEN` interrupts or memory that both cores use. Links live in the
+panel, not in the program: no reference is added, and a new search is needed after
+reopening.
+
 ## Framework integration and verification
 
 | Component | Ghidra integration |
@@ -120,7 +158,8 @@ source refusal, cancelled/edited previews, renewal inputs, disable confirmations
 native Undo/Redo, immutable database views, program database reopening,
 tool configuration restore, program switching and plugin disposal. It also checks
 ordinary, activated and disabled schedules through the real Decompiler provider,
-including actions from its context. It requires a
+including actions from its context, and jumps between a generated ARM and DSP program in
+both directions. It requires a
 clean framework error log as well as completion assertions. Screenshots and logs are
 retained under `scratch/verify-gui-*`.
 

@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: Apache-2.0
+package c6000;
+
+import java.util.*;
+import java.util.regex.Pattern;
+import c6000.C6000CoreCode.*;
+import ghidra.program.model.address.*;
+import ghidra.program.model.listing.*;
+import ghidra.program.model.mem.MemoryAccessException;
+import ghidra.program.model.pcode.*;
+import ghidra.program.model.symbol.Symbol;
+import ghidra.util.exception.CancelledException;
+import ghidra.util.task.TaskMonitor;
+
+/**
+ * Handoffs between an ARM program and a DSP program that talk through TI DSPLink: the start of the DSP and the
+ * buffers passed over numbered channels. Reads both programs and changes neither.
+ *
+ * ARM code names a channel by number (CHNL_issue, CHNL_reclaim). DSP code opens a DSP/BIOS stream whose device name
+ * ends in that number (SIO_create "/dio_dsplink0") and keeps the returned handle, so each stream call is matched to
+ * its channel through the place the handle is stored.
+ */
+public final class C6000CoreLinks {
+    public enum Direction { TO_DSP, TO_ARM }
+    public enum Confidence { CERTAIN, LIKELY }
+
+    /** A call on one core that sends or receives. */
+    public record Endpoint(Address address, String function, String call) {}
+    public record Link(String handoff, Direction direction, Endpoint arm, Endpoint dsp, Confidence confidence, String reason,
+            List<Use> armUses, List<Use> dspUses) {
+        Link(String handoff, Direction direction, Endpoint arm, Endpoint dsp, Confidence confidence, String reason) {
+            this(handoff, direction, arm, dsp, confidence, reason, List.of(), List.of());
+        }
+    }
+    public enum Access { READS, WRITES, PASSES }
+    /** Code that fills or reads the buffer a link passes, on the side that does so; or that passes it to a function not followed. */
+    public record Use(Address address, String function, Access access, String how) {}
+    public record Result(List<Link> links, List<String> notes, C6000CoreMap map) {}
+
+    private static final Pattern CHANNEL_NAME = Pattern.compile("/\\S*dsplink(\\d+)");
+    private static final int DSP_INPUT = 0, DSP_OUTPUT = 1; // DEV_INPUT and DEV_OUTPUT in DSP/BIOS dev.h
+
+    private C6000CoreLinks() {}
+
+    public static boolean isArm(Program program) {
+        return program != null && program.getLanguage().getProcessor().toString().equals("ARM");
+    }
+
+    public static Result find(Program arm, Program dsp, TaskMonitor monitor) throws CancelledException {
+        if (!isArm(arm) || !C6000PacketContext.isC6000(dsp))
+            throw new IllegalArgumentException("Choose one ARM program and one C6000 program");
+        var links = new ArrayList<Link>();
+        var notes = new ArrayList<String>();
+        monitor.setMessage("Reading the memory map");
+        var map = C6000CoreMap.find(arm, dsp, monitor);
+
+        try (var armCode = new C6000CoreCode(arm, monitor); var dspCode = new C6000CoreCode(dsp, monitor)) {
+            monitor.setMessage("Reading ARM channel calls");
+            var armCalls = armCode.calls(Set.of("PROC_start", "CHNL_issue", "CHNL_reclaim"), monitor);
+            starts(dsp, armCalls, links, notes);
+
+            monitor.setMessage("Reading DSP stream calls");
+            var dspCalls = dspCode.calls(Set.of("SIO_create", "SIO_issue", "SIO_reclaim", "SIO_put", "SIO_get"), monitor);
+            var ends = channels(armCode, armCalls, dspCode, dspCalls, links, notes);
+
+            monitor.setMessage("Following the buffers");
+            var buffers = new C6000CoreBuffers(armCode, monitor);
+            var dspBuffers = new C6000CoreBuffers(dspCode, monitor);
+            for (int i = 0; i < links.size(); i++) {
+                Link link = links.get(i);
+                Call armCall = ends.arm.get(link.arm.address), dspCall = ends.dsp.get(link.dsp.address);
+                if (armCall == null || dspCall == null) continue;
+                boolean toDsp = link.direction == Direction.TO_DSP;
+                links.set(i, new Link(link.handoff, link.direction, link.arm, link.dsp, link.confidence, link.reason,
+                    buffers.uses(armCall, toDsp ? Access.WRITES : Access.READS), dspBuffers.uses(dspCall, toDsp ? Access.READS : Access.WRITES)));
+            }
+            var failures = new ArrayList<>(armCode.failures);
+            failures.addAll(dspCode.failures);
+            if (!failures.isEmpty()) notes.add("Not searched, because they do not decompile: " + String.join(", ", failures) + ".");
+        }
+        return new Result(List.copyOf(links), List.copyOf(notes), map);
+    }
+
+    // ---- Matching ----
+
+    private static void starts(Program dsp, List<Call> armCalls, List<Link> links, List<String> notes) {
+        var starts = armCalls.stream().filter(c -> c.name().equals("PROC_start")).toList();
+        if (starts.isEmpty()) return;
+        Function entry = entry(dsp);
+        if (entry == null) { notes.add("The DSP program has no single entry point, so PROC_start is not linked."); return; }
+        var target = new Endpoint(entry.getEntryPoint(), entry.getName(), "entry point");
+        for (Call call : starts)
+            links.add(new Link("DSP start", Direction.TO_DSP, call.endpoint(), target, Confidence.LIKELY,
+                "PROC_start runs whichever program was loaded; assumes that is " + dsp.getName()));
+    }
+
+    private static Function entry(Program dsp) {
+        for (String name : List.of("_c_int00", "c_int00"))
+            for (Symbol symbol : dsp.getSymbolTable().getGlobalSymbols(name)) {
+                Function function = dsp.getFunctionManager().getFunctionAt(symbol.getAddress());
+                if (function != null) return function;
+            }
+        Function only = null;
+        for (Address address : dsp.getSymbolTable().getExternalEntryPointIterator()) {
+            Function function = dsp.getFunctionManager().getFunctionAt(address);
+            if (function == null) continue;
+            if (only != null) return null;
+            only = function;
+        }
+        return only;
+    }
+
+    private record Stream(int channel, int mode) {}
+
+    private record Ends(Map<Address, Call> arm, Map<Address, Call> dsp) {}
+
+    private static Ends channels(C6000CoreCode arm, List<Call> armCalls, C6000CoreCode dsp, List<Call> dspCalls, List<Link> links, List<String> notes) {
+        var byHandle = new HashMap<Place, Set<Stream>>();
+        var byCreate = new HashMap<Address, Stream>();
+        var streams = new TreeMap<Integer, Set<Stream>>();
+        int unknownStreams = 0;
+        for (Call call : dspCalls) {
+            if (!call.name().equals("SIO_create")) continue;
+            var channel = channelName(dsp, call.argument(0));
+            if (channel.isEmpty()) continue; // a stream on some other device
+            Long mode = dsp.constant(call.argument(1));
+            if (mode == null || mode != DSP_INPUT && mode != DSP_OUTPUT) { unknownStreams++; continue; }
+            var stream = new Stream(channel.getAsInt(), mode.intValue());
+            byCreate.put(call.at(), stream);
+            streams.computeIfAbsent(stream.channel, k -> new HashSet<>()).add(stream);
+            for (Place place : storedAt(dsp, call.op().getOutput())) byHandle.computeIfAbsent(place, k -> new HashSet<>()).add(stream);
+        }
+
+        var dspEnds = new TreeMap<Integer, List<DspEnd>>();
+        for (Call call : dspCalls) {
+            boolean receives = call.name().equals("SIO_reclaim") || call.name().equals("SIO_get");
+            boolean sends = call.name().equals("SIO_issue") || call.name().equals("SIO_put");
+            if (!receives && !sends) continue;
+            var direct = createdBy(call.argument(0), byCreate);
+            Place place = direct == null ? loadedFrom(dsp, call.argument(0)) : null;
+            var candidates = direct != null ? Set.of(direct) : byHandle.getOrDefault(place, Set.of());
+            if (candidates.size() != 1) { unknownStreams++; continue; }
+            var stream = candidates.iterator().next();
+            // Issue on an input stream hands over an empty buffer; reclaim on an output stream takes one back.
+            if (receives != (stream.mode == DSP_INPUT)) continue;
+            boolean certain = direct != null || place.kind() == Kind.GLOBAL;
+            dspEnds.computeIfAbsent(stream.channel, k -> new ArrayList<>()).add(new DspEnd(call, stream, certain));
+        }
+        if (unknownStreams > 0) notes.add(plural(unknownStreams, "DSP stream call") + " could not be tied to a channel.");
+
+        var found = new Ends(new HashMap<>(), new HashMap<>());
+        int unknownChannels = 0;
+        var unmatched = new TreeSet<Integer>();
+        for (Call call : armCalls) {
+            if (call.name().equals("PROC_start")) continue;
+            Long number = arm.constant(call.argument(1));
+            if (number == null) { unknownChannels++; continue; }
+            int channel = number.intValue();
+            var ends = dspEnds.get(channel);
+            if (ends == null) { unmatched.add(channel); continue; }
+            for (DspEnd end : ends) {
+                boolean toDsp = end.stream.mode == DSP_INPUT;
+                if (toDsp != call.name().equals("CHNL_issue")) continue;
+                found.arm.put(call.at(), call);found.dsp.put(end.call.at(), end.call);
+                links.add(new Link("Channel " + channel, toDsp ? Direction.TO_DSP : Direction.TO_ARM,
+                    call.endpoint(), end.call.endpoint(), end.certain ? Confidence.CERTAIN : Confidence.LIKELY,
+                    end.certain ? "Same channel number on both sides"
+                        : "Same channel number; the DSP stream is matched by the structure field that holds it"));
+            }
+        }
+        if (unknownChannels > 0) notes.add(plural(unknownChannels, "ARM channel call") + " could not be tied to a channel number.");
+        for (int channel : unmatched) notes.add("ARM code uses channel " + channel + ", but no DSP stream call was found for it.");
+        return found;
+    }
+
+    private record DspEnd(Call call, Stream stream, boolean certain) {}
+
+    private static String plural(int count, String noun) { return count + " " + noun + (count == 1 ? "" : "s"); }
+
+    // ---- Streams ----
+
+    private static OptionalInt channelName(C6000CoreCode code, Varnode argument) {
+        Long offset = code.pointer(argument);
+        Program program = code.program;
+        if (offset == null) return OptionalInt.empty();
+        var text = new StringBuilder();
+        try {
+            Address at = program.getAddressFactory().getDefaultAddressSpace().getAddress(offset);
+            for (int i = 0; i < 64; i++) {
+                byte c = program.getMemory().getByte(at.add(i));
+                if (c == 0) {
+                    var match = CHANNEL_NAME.matcher(text);
+                    return match.matches() ? OptionalInt.of(Integer.parseInt(match.group(1))) : OptionalInt.empty();
+                }
+                text.append((char) (c & 0xff));
+            }
+        } catch (MemoryAccessException | AddressOutOfBoundsException | NumberFormatException notAName) { return OptionalInt.empty(); }
+        return OptionalInt.empty();
+    }
+
+    /** The stream, when the handle comes straight from an SIO_create call in the same function. */
+    private static Stream createdBy(Varnode handle, Map<Address, Stream> created) {
+        handle = C6000CoreCode.source(handle);
+        PcodeOp from = handle == null ? null : handle.getDef();
+        return from != null && from.getOpcode() == PcodeOp.CALL ? created.get(from.getSeqnum().getTarget()) : null;
+    }
+
+    /** Where a handle was loaded from. */
+    private static Place loadedFrom(C6000CoreCode code, Varnode handle) {
+        handle = C6000CoreCode.source(handle);
+        if (handle == null) return null;
+        var high = handle.getHigh().getHighFunction();
+        PcodeOp from = handle.getDef();
+        return from != null && from.getOpcode() == PcodeOp.LOAD ? code.place(from.getInput(1), high).anyBase()
+            : C6000CoreCode.storage(handle, high);
+    }
+
+    /**
+     * Where a handle is kept. One function opens the streams and others use them, so a structure field counts as the
+     * same in all of them, whatever pointer it is reached through.
+     */
+    private static Set<Place> storedAt(C6000CoreCode code, Varnode handle) {
+        var places = new HashSet<Place>();
+        var pending = new ArrayDeque<Varnode>();
+        var seen = new HashSet<Varnode>();
+        if (handle != null) pending.add(handle);
+        while (!pending.isEmpty()) {
+            Varnode value = pending.remove();
+            if (!seen.add(value)) continue;
+            var high = value.getHigh().getHighFunction();
+            Place own = C6000CoreCode.storage(value, high);
+            if (own != null) places.add(own);
+            for (var uses = value.getDescendants(); uses != null && uses.hasNext();) {
+                PcodeOp use = uses.next();
+                switch (use.getOpcode()) {
+                    case PcodeOp.COPY, PcodeOp.CAST -> pending.add(use.getOutput());
+                    case PcodeOp.STORE -> { if (use.getInput(2) == value) places.add(code.place(use.getInput(1), high).anyBase()); }
+                    default -> { }
+                }
+            }
+        }
+        return places;
+    }
+}
