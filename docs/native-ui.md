@@ -111,6 +111,15 @@ the channel, and *Likely* when it rests on an assumption: that `PROC_start` runs
 program, or that streams kept at the same structure offset are the same stream. Calls that
 could not be matched are counted under the table.
 
+Selecting a channel link lists the code that fills and reads its buffer, the filling core
+first. *Go to Other Core* works from that code too. The search starts from the variable
+that holds the buffer pointer (the `ChannelIOInfo` passed on the ARM, the `SIO` argument on
+the DSP), follows copies of it through global variables, and follows the buffer three calls
+deep. Structure fields are followed within one function only. *Passes it to* marks a
+function that could not be followed. A buffer that serves several channels has its code
+listed for each. Code that finds the buffer some other way, such as through a structure
+filled elsewhere, is missed.
+
 The **Memory map** tab translates between ARM physical and DSP addresses. It comes from
 the `LINKCFG_MemEntry` table in the ARM program, or else from the DM6446 data manual when
 the DSP program uses the `dm6446` language. ARM Linux code uses virtual addresses instead.

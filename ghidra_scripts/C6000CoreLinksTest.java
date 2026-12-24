@@ -54,6 +54,10 @@ public class C6000CoreLinksTest extends GhidraScript {
 			require(result.notes().equals(List.of("ARM code uses channel 5, but no DSP stream call was found for it.")),
 				"notes: " + result.notes());
 
+			// Filling and reading, on the side where the link's direction puts each.
+			require(uses(result, 0).equals("arm_main WRITES store, fill WRITES store > double READS load, execute READS load"), uses(result, 0));
+			require(uses(result, 1).equals("drain READS load > double WRITES store, execute WRITES store"), uses(result, 1));
+
 			var map = result.map();
 			require(map.source().startsWith("DSPLink table at 00009010"), map.source());
 			require(map.regions().size() == 3, "regions: " + map.regions());
@@ -75,6 +79,15 @@ public class C6000CoreLinksTest extends GhidraScript {
 		println("C6000_CORE_LINKS_OK checks=" + checks);
 	}
 
+	private static String uses(C6000CoreLinks.Result result, int channel) {
+		var link = result.links().stream().filter(l -> l.handoff().equals("Channel " + channel)).findFirst().orElseThrow();
+		return names(link.armUses()) + " > " + names(link.dspUses());
+	}
+
+	private static String names(List<C6000CoreLinks.Use> uses) {
+		return String.join(", ", uses.stream().map(u -> u.function() + " " + u.access() + " " + u.how()).sorted().toList());
+	}
+
 	private Program arm(byte[] image, List<String> symbols) throws Exception {
 		String endian = currentProgram.getLanguage().isBigEndian() ? "BE" : "LE";
 		var language = DefaultLanguageService.getLanguageService().getLanguage(new LanguageID("ARM:" + endian + ":32:v8"));
@@ -85,10 +98,11 @@ public class C6000CoreLinksTest extends GhidraScript {
 			var code = Arrays.copyOf(image, CODE_SIZE);
 			var data = Arrays.copyOfRange(image, CODE_SIZE, image.length);
 			program.getMemory().createInitializedBlock("code", space.getAddress(0x8000),
-				new ByteArrayInputStream(code), code.length, monitor, false).setExecute(true);
+				new ByteArrayInputStream(code), code.length, monitor, false).setPermissions(true, false, true);
 			program.getMemory().createInitializedBlock("data", space.getAddress(0x9000),
 				new ByteArrayInputStream(data), data.length, monitor, false);
 			name(program, "arm", symbols);
+			analyzeAll(program);
 		}
 		finally {
 			program.endTransaction(transaction, true);

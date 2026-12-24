@@ -18,7 +18,8 @@
   names yet. Select it by hand; COFF and ELF files do not identify the device.
 * `C6000 Cross-Core Links` panel and `Go to Other Core`: with an ARM program and a DSP
   program open in one tool, lists where TI DSPLink starts the DSP or passes a buffer over a
-  channel, and jumps between the two ends. It also shows the map between ARM physical and
+  channel, and jumps between the two ends. For each channel link it lists the code on both
+  cores that fills and reads the buffer. It also shows the map between ARM physical and
   DSP addresses. Neither program is changed.
 
 ### Fixed

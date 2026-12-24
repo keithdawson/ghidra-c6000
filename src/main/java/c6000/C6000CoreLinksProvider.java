@@ -36,6 +36,8 @@ final class C6000CoreLinksProvider extends ComponentProviderAdapter {
     private final LinkModel links = new LinkModel();
     private final RegionModel regions = new RegionModel();
     private final GTable table = new GTable(links);
+    private final UseModel uses = new UseModel();
+    private final GTable useTable = new GTable(uses);
     private final List<ProgramContextAction> actions = new ArrayList<>();
     private Program arm, dsp, followed;
     private boolean disposed;
@@ -72,10 +74,30 @@ final class C6000CoreLinksProvider extends ComponentProviderAdapter {
                     open(links.rows.get(table.convertRowIndexToModel(row)), table.convertColumnIndexToModel(column));
             }
         });
+        table.getSelectionModel().addListSelectionListener(event -> { if (!event.getValueIsAdjusting()) showUses(); });
+
+        useTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        useTable.getAccessibleContext().setAccessibleName("Buffer use");
+        useTable.setToolTipText("Double-click a row to go to that code");
+        useTable.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent event) {
+                int row = useTable.rowAtPoint(event.getPoint());
+                if (event.getClickCount() != 2 || !SwingUtilities.isLeftMouseButton(event) || row < 0) return;
+                var use = uses.rows.get(useTable.convertRowIndexToModel(row));
+                goTo(use.arm() ? arm : dsp, use.use().address());
+            }
+        });
+        var buffers = new JPanel(new BorderLayout(4, 4));
+        buffers.add(new JLabel("Code that fills and reads the selected link's buffer:"), BorderLayout.NORTH);
+        buffers.add(new JScrollPane(useTable), BorderLayout.CENTER);
+        var handoffs = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(table), buffers);
+        handoffs.setResizeWeight(0.5);handoffs.setBorder(null);
+        table.setPreferredScrollableViewportSize(new Dimension(700, 120));
+        useTable.setPreferredScrollableViewportSize(new Dimension(700, 120));
         var map = new JPanel(new BorderLayout(4, 4));
         map.add(mapSource, BorderLayout.NORTH);map.add(new JScrollPane(new GTable(regions)), BorderLayout.CENTER);
         var tabs = new JTabbedPane();
-        tabs.addTab("Handoffs", new JScrollPane(table));tabs.addTab("Memory map", map);
+        tabs.addTab("Handoffs", handoffs);tabs.addTab("Memory map", map);
 
         status.setEditable(false);status.setLineWrap(true);status.setWrapStyleWord(true);
         status.setBackground(panel.getBackground());status.setFont(new JLabel().getFont());
@@ -115,9 +137,9 @@ final class C6000CoreLinksProvider extends ComponentProviderAdapter {
         disposed = true;
         for (var action : actions) { getTool().removeAction(action);action.dispose(); }
         actions.clear();
-        links.rows = List.of();arm = dsp = followed = null;
+        links.rows = List.of();uses.rows = List.of();arm = dsp = followed = null;
         armChoice.removeAllItems();dspChoice.removeAllItems();
-        table.dispose();
+        table.dispose();useTable.dispose();
         removeFromTool();
     }
 
@@ -193,8 +215,23 @@ final class C6000CoreLinksProvider extends ComponentProviderAdapter {
 
     private void show(List<C6000CoreLinks.Link> found, List<C6000CoreMap.Region> map, String source) {
         links.rows = found;links.fireTableDataChanged();
+        if (!found.isEmpty()) table.selectRow(0);
+        showUses();
         regions.rows = map;regions.fireTableDataChanged();
         mapSource.setText(source);
+    }
+
+    private void showUses() {
+        int row = table.getSelectedRow();
+        var link = row < 0 || row >= links.rows.size() ? null : links.rows.get(table.convertRowIndexToModel(row));
+        var rows = new ArrayList<CoreUse>();
+        if (link != null) {
+            for (var use : link.armUses()) rows.add(new CoreUse(true, use));
+            for (var use : link.dspUses()) rows.add(new CoreUse(false, use));
+            // The filling side first, as the data flows.
+            if (link.direction() == C6000CoreLinks.Direction.TO_ARM) rows.sort(Comparator.comparing(CoreUse::arm));
+        }
+        uses.rows = rows;uses.fireTableDataChanged();
     }
 
     // ---- Jumping ----
@@ -203,7 +240,11 @@ final class C6000CoreLinksProvider extends ComponentProviderAdapter {
         return program == arm ? link.arm() : program == dsp ? link.dsp() : null;
     }
 
-    /** Links at this instruction, or else all those in this function. */
+    private List<C6000CoreLinks.Use> usesHere(C6000CoreLinks.Link link, Program program) {
+        return program == arm ? link.armUses() : link.dspUses();
+    }
+
+    /** Links at this instruction, or whose buffer it uses, or else all those in this function. */
     private List<C6000CoreLinks.Link> linksAt(ProgramActionContext context) {
         Program program = context.getProgram();
         if (arm == null || program != arm && program != dsp) return List.of();
@@ -212,6 +253,8 @@ final class C6000CoreLinksProvider extends ComponentProviderAdapter {
         if (at == null) return List.of();
         var exact = links.rows.stream().filter(link -> here(link, program).address().equals(at)).toList();
         if (!exact.isEmpty()) return exact;
+        var using = links.rows.stream().filter(link -> usesHere(link, program).stream().anyMatch(use -> use.address().equals(at))).toList();
+        if (!using.isEmpty()) return using;
         var function = program.getFunctionManager().getFunctionContaining(at);
         return function == null ? List.of()
             : links.rows.stream().filter(link -> function.getBody().contains(here(link, program).address())).toList();
@@ -262,6 +305,29 @@ final class C6000CoreLinksProvider extends ComponentProviderAdapter {
                 case DSP -> describe(link.dsp());
                 case 4 -> link.confidence() == C6000CoreLinks.Confidence.CERTAIN ? "Certain" : "Likely";
                 default -> link.reason();
+            };
+        }
+    }
+
+    private record CoreUse(boolean arm, C6000CoreLinks.Use use) {}
+
+    private static final class UseModel extends AbstractTableModel {
+        private static final String[] COLUMNS = {"Core", "Address", "Function", "Use"};
+        private List<CoreUse> rows = List.of();
+        @Override public int getRowCount() { return rows.size(); }
+        @Override public int getColumnCount() { return COLUMNS.length; }
+        @Override public String getColumnName(int column) { return COLUMNS[column]; }
+        @Override public Object getValueAt(int row, int column) {
+            var use = rows.get(row).use();
+            return switch (column) {
+                case 0 -> rows.get(row).arm() ? "ARM" : "DSP";
+                case 1 -> use.address().toString();
+                case 2 -> use.function();
+                default -> switch (use.access()) {
+                    case WRITES -> "Fills (" + use.how() + ")";
+                    case READS -> "Reads (" + use.how() + ")";
+                    case PASSES -> "Passes it to " + use.how();
+                };
             };
         }
     }

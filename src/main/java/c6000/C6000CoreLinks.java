@@ -3,14 +3,12 @@ package c6000;
 
 import java.util.*;
 import java.util.regex.Pattern;
-import ghidra.app.decompiler.*;
-import ghidra.pcode.opbehavior.*;
+import c6000.C6000CoreCode.*;
 import ghidra.program.model.address.*;
-import ghidra.program.model.lang.Register;
 import ghidra.program.model.listing.*;
 import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.program.model.pcode.*;
-import ghidra.program.model.symbol.*;
+import ghidra.program.model.symbol.Symbol;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
 
@@ -28,11 +26,18 @@ public final class C6000CoreLinks {
 
     /** A call on one core that sends or receives. */
     public record Endpoint(Address address, String function, String call) {}
-    public record Link(String handoff, Direction direction, Endpoint arm, Endpoint dsp, Confidence confidence, String reason) {}
+    public record Link(String handoff, Direction direction, Endpoint arm, Endpoint dsp, Confidence confidence, String reason,
+            List<Use> armUses, List<Use> dspUses) {
+        Link(String handoff, Direction direction, Endpoint arm, Endpoint dsp, Confidence confidence, String reason) {
+            this(handoff, direction, arm, dsp, confidence, reason, List.of(), List.of());
+        }
+    }
+    public enum Access { READS, WRITES, PASSES }
+    /** Code that fills or reads the buffer a link passes, on the side that does so; or that passes it to a function not followed. */
+    public record Use(Address address, String function, Access access, String how) {}
     public record Result(List<Link> links, List<String> notes, C6000CoreMap map) {}
 
     private static final Pattern CHANNEL_NAME = Pattern.compile("/\\S*dsplink(\\d+)");
-    private static final int DECOMPILE_SECONDS = 60;
     private static final int DSP_INPUT = 0, DSP_OUTPUT = 1; // DEV_INPUT and DEV_OUTPUT in DSP/BIOS dev.h
 
     private C6000CoreLinks() {}
@@ -49,20 +54,37 @@ public final class C6000CoreLinks {
         monitor.setMessage("Reading the memory map");
         var map = C6000CoreMap.find(arm, dsp, monitor);
 
-        monitor.setMessage("Reading ARM channel calls");
-        var armCalls = calls(arm, Set.of("PROC_start", "CHNL_issue", "CHNL_reclaim"), monitor);
-        starts(arm, dsp, armCalls, links, notes);
+        try (var armCode = new C6000CoreCode(arm, monitor); var dspCode = new C6000CoreCode(dsp, monitor)) {
+            monitor.setMessage("Reading ARM channel calls");
+            var armCalls = armCode.calls(Set.of("PROC_start", "CHNL_issue", "CHNL_reclaim"), monitor);
+            starts(dsp, armCalls, links, notes);
 
-        monitor.setMessage("Reading DSP stream calls");
-        var dspCalls = calls(dsp, Set.of("SIO_create", "SIO_issue", "SIO_reclaim", "SIO_put", "SIO_get"), monitor);
-        channels(arm, armCalls, dsp, dspCalls, links, notes);
+            monitor.setMessage("Reading DSP stream calls");
+            var dspCalls = dspCode.calls(Set.of("SIO_create", "SIO_issue", "SIO_reclaim", "SIO_put", "SIO_get"), monitor);
+            var ends = channels(armCode, armCalls, dspCode, dspCalls, links, notes);
+
+            monitor.setMessage("Following the buffers");
+            var buffers = new C6000CoreBuffers(armCode, monitor);
+            var dspBuffers = new C6000CoreBuffers(dspCode, monitor);
+            for (int i = 0; i < links.size(); i++) {
+                Link link = links.get(i);
+                Call armCall = ends.arm.get(link.arm.address), dspCall = ends.dsp.get(link.dsp.address);
+                if (armCall == null || dspCall == null) continue;
+                boolean toDsp = link.direction == Direction.TO_DSP;
+                links.set(i, new Link(link.handoff, link.direction, link.arm, link.dsp, link.confidence, link.reason,
+                    buffers.uses(armCall, toDsp ? Access.WRITES : Access.READS), dspBuffers.uses(dspCall, toDsp ? Access.READS : Access.WRITES)));
+            }
+            var failures = new ArrayList<>(armCode.failures);
+            failures.addAll(dspCode.failures);
+            if (!failures.isEmpty()) notes.add("Not searched, because they do not decompile: " + String.join(", ", failures) + ".");
+        }
         return new Result(List.copyOf(links), List.copyOf(notes), map);
     }
 
     // ---- Matching ----
 
-    private static void starts(Program arm, Program dsp, List<Call> armCalls, List<Link> links, List<String> notes) {
-        var starts = armCalls.stream().filter(c -> c.name.equals("PROC_start")).toList();
+    private static void starts(Program dsp, List<Call> armCalls, List<Link> links, List<String> notes) {
+        var starts = armCalls.stream().filter(c -> c.name().equals("PROC_start")).toList();
         if (starts.isEmpty()) return;
         Function entry = entry(dsp);
         if (entry == null) { notes.add("The DSP program has no single entry point, so PROC_start is not linked."); return; }
@@ -90,54 +112,56 @@ public final class C6000CoreLinks {
 
     private record Stream(int channel, int mode) {}
 
-    private static void channels(Program arm, List<Call> armCalls, Program dsp, List<Call> dspCalls, List<Link> links, List<String> notes) {
-        var byHandle = new HashMap<String, Set<Stream>>();
+    private record Ends(Map<Address, Call> arm, Map<Address, Call> dsp) {}
+
+    private static Ends channels(C6000CoreCode arm, List<Call> armCalls, C6000CoreCode dsp, List<Call> dspCalls, List<Link> links, List<String> notes) {
+        var byHandle = new HashMap<Place, Set<Stream>>();
         var byCreate = new HashMap<Address, Stream>();
         var streams = new TreeMap<Integer, Set<Stream>>();
         int unknownStreams = 0;
         for (Call call : dspCalls) {
-            if (!call.name.equals("SIO_create")) continue;
+            if (!call.name().equals("SIO_create")) continue;
             var channel = channelName(dsp, call.argument(0));
             if (channel.isEmpty()) continue; // a stream on some other device
-            // Without a prototype the decompiler often drops arguments after the first; look for the register itself.
-            Long mode = constant(call.argument(1));
-            if (call.argument(1) == null) mode = passedConstant(dsp, call.at, dsp.getRegister("B4"));
+            Long mode = dsp.constant(call.argument(1));
             if (mode == null || mode != DSP_INPUT && mode != DSP_OUTPUT) { unknownStreams++; continue; }
             var stream = new Stream(channel.getAsInt(), mode.intValue());
-            byCreate.put(call.at, stream);
+            byCreate.put(call.at(), stream);
             streams.computeIfAbsent(stream.channel, k -> new HashSet<>()).add(stream);
-            for (String place : storedAt(call.op.getOutput())) byHandle.computeIfAbsent(place, k -> new HashSet<>()).add(stream);
+            for (Place place : storedAt(dsp, call.op().getOutput())) byHandle.computeIfAbsent(place, k -> new HashSet<>()).add(stream);
         }
 
         var dspEnds = new TreeMap<Integer, List<DspEnd>>();
         for (Call call : dspCalls) {
-            boolean receives = call.name.equals("SIO_reclaim") || call.name.equals("SIO_get");
-            boolean sends = call.name.equals("SIO_issue") || call.name.equals("SIO_put");
+            boolean receives = call.name().equals("SIO_reclaim") || call.name().equals("SIO_get");
+            boolean sends = call.name().equals("SIO_issue") || call.name().equals("SIO_put");
             if (!receives && !sends) continue;
             var direct = createdBy(call.argument(0), byCreate);
-            String place = direct == null ? loadedFrom(call.argument(0)) : null;
+            Place place = direct == null ? loadedFrom(dsp, call.argument(0)) : null;
             var candidates = direct != null ? Set.of(direct) : byHandle.getOrDefault(place, Set.of());
             if (candidates.size() != 1) { unknownStreams++; continue; }
             var stream = candidates.iterator().next();
             // Issue on an input stream hands over an empty buffer; reclaim on an output stream takes one back.
             if (receives != (stream.mode == DSP_INPUT)) continue;
-            boolean certain = direct != null || place.startsWith("global");
+            boolean certain = direct != null || place.kind() == Kind.GLOBAL;
             dspEnds.computeIfAbsent(stream.channel, k -> new ArrayList<>()).add(new DspEnd(call, stream, certain));
         }
         if (unknownStreams > 0) notes.add(plural(unknownStreams, "DSP stream call") + " could not be tied to a channel.");
 
+        var found = new Ends(new HashMap<>(), new HashMap<>());
         int unknownChannels = 0;
         var unmatched = new TreeSet<Integer>();
         for (Call call : armCalls) {
-            if (call.name.equals("PROC_start")) continue;
-            Long number = call.argument(1) == null ? passedConstant(arm, call.at, arm.getRegister("r1")) : constant(call.argument(1));
+            if (call.name().equals("PROC_start")) continue;
+            Long number = arm.constant(call.argument(1));
             if (number == null) { unknownChannels++; continue; }
             int channel = number.intValue();
             var ends = dspEnds.get(channel);
             if (ends == null) { unmatched.add(channel); continue; }
             for (DspEnd end : ends) {
                 boolean toDsp = end.stream.mode == DSP_INPUT;
-                if (toDsp != call.name.equals("CHNL_issue")) continue;
+                if (toDsp != call.name().equals("CHNL_issue")) continue;
+                found.arm.put(call.at(), call);found.dsp.put(end.call.at(), end.call);
                 links.add(new Link("Channel " + channel, toDsp ? Direction.TO_DSP : Direction.TO_ARM,
                     call.endpoint(), end.call.endpoint(), end.certain ? Confidence.CERTAIN : Confidence.LIKELY,
                     end.certain ? "Same channel number on both sides"
@@ -146,157 +170,18 @@ public final class C6000CoreLinks {
         }
         if (unknownChannels > 0) notes.add(plural(unknownChannels, "ARM channel call") + " could not be tied to a channel number.");
         for (int channel : unmatched) notes.add("ARM code uses channel " + channel + ", but no DSP stream call was found for it.");
+        return found;
     }
 
     private record DspEnd(Call call, Stream stream, boolean certain) {}
 
     private static String plural(int count, String noun) { return count + " " + noun + (count == 1 ? "" : "s"); }
 
-    // ---- Calls and their arguments ----
+    // ---- Streams ----
 
-    private record Call(String name, Address at, String function, PcodeOp op) {
-        /** Null when the decompiler did not recover this argument. */
-        Varnode argument(int index) { return index + 1 < op.getNumInputs() ? op.getInput(index + 1) : null; }
-        Endpoint endpoint() { return new Endpoint(at, function, name); }
-    }
-
-    /** TI's COFF compiler puts an underscore before every C name. */
-    private static String cName(String name) { return name.startsWith("_") ? name.substring(1) : name; }
-
-    private static List<Call> calls(Program program, Set<String> names, TaskMonitor monitor) throws CancelledException {
-        var targets = new HashMap<Address, String>();
-        for (Function function : program.getFunctionManager().getFunctions(true)) {
-            monitor.checkCancelled();
-            add(function, names, targets);
-        }
-        for (Function function : program.getFunctionManager().getExternalFunctions()) add(function, names, targets);
-        var callers = new TreeMap<Address, Function>();
-        for (Address target : targets.keySet())
-            for (Reference reference : program.getReferenceManager().getReferencesTo(target)) {
-                Function caller = program.getFunctionManager().getFunctionContaining(reference.getFromAddress());
-                if (caller != null && !targets.containsKey(caller.getEntryPoint())) callers.put(caller.getEntryPoint(), caller);
-            }
-        var found = new ArrayList<Call>();
-        if (callers.isEmpty()) return found;
-        var decompiler = new DecompInterface();
-        try {
-            decompiler.toggleCCode(false);
-            decompiler.openProgram(program);
-            for (Function caller : callers.values()) {
-                monitor.checkCancelled();
-                var high = decompiler.decompileFunction(caller, DECOMPILE_SECONDS, monitor).getHighFunction();
-                if (high == null) continue;
-                for (var ops = high.getPcodeOps(); ops.hasNext();) {
-                    PcodeOp op = ops.next();
-                    if (op.getOpcode() != PcodeOp.CALL) continue;
-                    String name = targets.get(op.getInput(0).getAddress());
-                    if (name != null) found.add(new Call(name, op.getSeqnum().getTarget(), caller.getName(), op));
-                }
-            }
-        } finally { decompiler.dispose(); }
-        found.sort(Comparator.comparing(Call::at));
-        return found;
-    }
-
-    private static void add(Function function, Set<String> names, Map<Address, String> targets) {
-        Function real = function.isThunk() ? function.getThunkedFunction(true) : function;
-        String name = names.contains(real.getName()) ? real.getName() : cName(real.getName());
-        if (names.contains(name)) targets.put(function.getEntryPoint(), name);
-    }
-
-    // ---- Following values through the decompiler's data flow ----
-
-    private static Varnode source(Varnode value) {
-        for (int step = 0; value != null && step < 32; step++) {
-            PcodeOp from = value.getDef();
-            if (value.isConstant() || from == null) return value;
-            switch (from.getOpcode()) {
-                case PcodeOp.COPY, PcodeOp.CAST, PcodeOp.INT_ZEXT, PcodeOp.INT_SEXT -> value = from.getInput(0);
-                default -> { return value; }
-            }
-        }
-        return value;
-    }
-
-    private static Long constant(Varnode value) {
-        value = source(value);
-        return value != null && value.isConstant() ? value.getOffset() : null;
-    }
-
-    /** A constant pointer, which the decompiler writes as a constant or as PTRSUB(0, offset). */
-    private static Long pointer(Varnode value) {
-        value = source(value);
-        if (value == null) return null;
-        if (value.isConstant()) return value.getOffset();
-        PcodeOp from = value.getDef();
-        if (from == null || from.getOpcode() != PcodeOp.PTRSUB) return null;
-        Long base = constant(from.getInput(0)), offset = constant(from.getInput(1));
-        return base == null || offset == null ? null : base + offset;
-    }
-
-    /** The constant a call passes in this register, if the straight code before it (or its delay slots) sets one. */
-    private static Long passedConstant(Program program, Address call, Register register) {
-        Instruction at = program.getListing().getInstructionAt(call);
-        if (at == null || register == null) return null;
-        var before = new ArrayDeque<Instruction>(); // latest first
-        before.push(at);
-        for (var slot = at.getNext(); slot != null && slot.isInDelaySlot(); slot = slot.getNext()) before.push(slot);
-        while (!before.isEmpty()) {
-            var instruction = before.pop();
-            var written = writes(instruction, register);
-            if (written.isPresent()) return written.get().value;
-            if (!before.isEmpty()) continue;
-            if (program.getReferenceManager().getReferencesTo(instruction.getAddress()).hasNext()) return null;
-            var previous = instruction.getPrevious();
-            if (previous == null || !previous.getMaxAddress().next().equals(instruction.getAddress()) ||
-                previous.isInDelaySlot() || !previous.getFlowType().isFallthrough()) return null;
-            before.push(previous);
-        }
-        return null;
-    }
-
-    private record Written(Long value) {}
-
-    /** Empty if the instruction leaves the register alone; a null value if it writes something other than one constant. */
-    private static Optional<Written> writes(Instruction instruction, Register register) {
-        var known = new HashMap<Varnode, Long>();
-        boolean conditional = false, written = false;
-        Long value = null;
-        for (PcodeOp op : instruction.getPcode()) {
-            // Every instruction tests its condition; for an unconditional one the test is constant.
-            if (op.getOpcode() == PcodeOp.CBRANCH && !Long.valueOf(0).equals(value(op.getInput(1), known))) conditional = true;
-            Varnode out = op.getOutput();
-            if (out == null) continue;
-            Long constant = evaluate(op, known);
-            known.put(out, constant);
-            if (!out.isRegister()) continue;
-            long start = register.getAddress().getOffset(), end = start + register.getMinimumByteSize();
-            if (out.getOffset() >= end || out.getOffset() + out.getSize() <= start) continue;
-            boolean whole = out.getOffset() == start && out.getSize() == register.getMinimumByteSize();
-            value = whole ? constant : null;
-            written = true;
-        }
-        return written ? Optional.of(new Written(conditional ? null : value)) : Optional.empty();
-    }
-
-    private static Long value(Varnode input, Map<Varnode, Long> known) {
-        return input.isConstant() ? Long.valueOf(input.getOffset()) : known.get(input);
-    }
-
-    /** The result of an operation on constants, or null. */
-    private static Long evaluate(PcodeOp op, Map<Varnode, Long> known) {
-        for (Varnode input : op.getInputs()) if (value(input, known) == null) return null;
-        int out = op.getOutput().getSize(), in = op.getInput(0).getSize();
-        return switch (OpBehaviorFactory.getOpBehavior(op.getOpcode())) {
-            case UnaryOpBehavior unary when op.getNumInputs() == 1 -> unary.evaluateUnary(out, in, value(op.getInput(0), known));
-            case BinaryOpBehavior binary when op.getNumInputs() == 2 ->
-                binary.evaluateBinary(out, in, value(op.getInput(0), known), value(op.getInput(1), known));
-            case null, default -> null;
-        };
-    }
-
-    private static OptionalInt channelName(Program program, Varnode argument) {
-        Long offset = pointer(argument);
+    private static OptionalInt channelName(C6000CoreCode code, Varnode argument) {
+        Long offset = code.pointer(argument);
+        Program program = code.program;
         if (offset == null) return OptionalInt.empty();
         var text = new StringBuilder();
         try {
@@ -315,60 +200,41 @@ public final class C6000CoreLinks {
 
     /** The stream, when the handle comes straight from an SIO_create call in the same function. */
     private static Stream createdBy(Varnode handle, Map<Address, Stream> created) {
-        handle = source(handle);
+        handle = C6000CoreCode.source(handle);
         PcodeOp from = handle == null ? null : handle.getDef();
         return from != null && from.getOpcode() == PcodeOp.CALL ? created.get(from.getSeqnum().getTarget()) : null;
     }
 
-    /** Names a memory location: a fixed address, or an offset from some pointer. */
-    private static String place(Varnode pointer) {
-        Long fixed = pointer(pointer);
-        if (fixed != null) return "global " + Long.toHexString(fixed);
-        long offset = 0;
-        for (int step = 0; step < 32; step++) {
-            pointer = source(pointer);
-            PcodeOp from = pointer == null ? null : pointer.getDef();
-            if (from == null) break;
-            if (from.getOpcode() == PcodeOp.PTRSUB || from.getOpcode() == PcodeOp.INT_ADD) {
-                Long added = constant(from.getInput(1));
-                if (added == null) break;
-                offset += added;
-            } else if (from.getOpcode() == PcodeOp.PTRADD) {
-                Long index = constant(from.getInput(1)), size = constant(from.getInput(2));
-                if (index == null || size == null) break;
-                offset += index * size;
-            } else if (from.getOpcode() != PcodeOp.INT_AND || !Long.valueOf(0xfffffffcL).equals(constant(from.getInput(1)))) {
-                break; // C6000 word loads clear the low address bits; that mask is skipped
-            }
-            pointer = from.getInput(0);
-        }
-        return "field " + Long.toHexString(offset);
-    }
-
-    private static String loadedFrom(Varnode handle) {
-        handle = source(handle);
+    /** Where a handle was loaded from. */
+    private static Place loadedFrom(C6000CoreCode code, Varnode handle) {
+        handle = C6000CoreCode.source(handle);
         if (handle == null) return null;
-        if (handle.isAddress() && !handle.isUnique() && !handle.isRegister()) return "global " + Long.toHexString(handle.getOffset());
+        var high = handle.getHigh().getHighFunction();
         PcodeOp from = handle.getDef();
-        return from != null && from.getOpcode() == PcodeOp.LOAD ? place(from.getInput(1)) : null;
+        return from != null && from.getOpcode() == PcodeOp.LOAD ? code.place(from.getInput(1), high).anyBase()
+            : C6000CoreCode.storage(handle, high);
     }
 
-    private static Set<String> storedAt(Varnode handle) {
-        var places = new HashSet<String>();
+    /**
+     * Where a handle is kept. One function opens the streams and others use them, so a structure field counts as the
+     * same in all of them, whatever pointer it is reached through.
+     */
+    private static Set<Place> storedAt(C6000CoreCode code, Varnode handle) {
+        var places = new HashSet<Place>();
         var pending = new ArrayDeque<Varnode>();
         var seen = new HashSet<Varnode>();
         if (handle != null) pending.add(handle);
         while (!pending.isEmpty()) {
             Varnode value = pending.remove();
             if (!seen.add(value)) continue;
-            if (value.isAddress() && !value.isUnique() && !value.isRegister()) places.add("global " + Long.toHexString(value.getOffset()));
+            var high = value.getHigh().getHighFunction();
+            Place own = C6000CoreCode.storage(value, high);
+            if (own != null) places.add(own);
             for (var uses = value.getDescendants(); uses != null && uses.hasNext();) {
                 PcodeOp use = uses.next();
                 switch (use.getOpcode()) {
                     case PcodeOp.COPY, PcodeOp.CAST -> pending.add(use.getOutput());
-                    case PcodeOp.STORE -> {
-                        if (use.getInput(2) == value) { String place = place(use.getInput(1)); if (place != null) places.add(place); }
-                    }
+                    case PcodeOp.STORE -> { if (use.getInput(2) == value) places.add(code.place(use.getInput(1), high).anyBase()); }
                     default -> { }
                 }
             }

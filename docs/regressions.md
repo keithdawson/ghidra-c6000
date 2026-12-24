@@ -133,7 +133,7 @@ C must subtract the old pointer from the loaded word (SPRUFE8B 4.2).
 `tests/fixtures/core-links.py IMAGE ARM.bin SYMBOLS.tsv [be]` writes a small DSP program and
 an ARM program that pass buffers through DSPLink. Import the DSP image at `0x1000`, then run
 `C6000CoreLinksTest.java ARM.bin SYMBOLS.tsv`, which builds the ARM program in memory. It
-checks each link and its direction, that empty-buffer swaps are not links, an unmatched
+checks each link and its direction, the code that fills and reads each buffer, that empty-buffer swaps are not links, an unmatched
 channel, the address map and that neither program changes. The GUI check uses the same files.
 
 `tests/fixtures/counter-branch-window.py IMAGE CASES.tsv [be]` writes `BDEC` and `BPOS`

@@ -264,7 +264,7 @@ public class C6000GuiIntegration implements GhidraLaunchable {
             for (int n = 0; n < blocks.length; n += 2) { // start address, file offset
                 int end = n + 3 < blocks.length ? (int)blocks[n + 3] : bytes.length;
                 p.getMemory().createInitializedBlock("block" + n, space.getAddress(blocks[n]),
-                    new ByteArrayInputStream(bytes, (int)blocks[n + 1], end - (int)blocks[n + 1]), end - blocks[n + 1], TaskMonitor.DUMMY, false).setExecute(n == 0);
+                    new ByteArrayInputStream(bytes, (int)blocks[n + 1], end - (int)blocks[n + 1]), end - blocks[n + 1], TaskMonitor.DUMMY, false).setPermissions(true, n != 0, n == 0);
             }
             for (String row : Files.readAllLines(work.resolve(symbols))) {
                 String[] f = row.split("\t");
@@ -281,6 +281,11 @@ public class C6000GuiIntegration implements GhidraLaunchable {
     private boolean at(Program p, long offset) {
         return plugin.program() == p && plugin.location() != null && plugin.location().getAddress().getOffset() == offset;
     }
+    private java.awt.event.MouseEvent doubleClick(JTable table, int row) {
+        var cell = table.getCellRect(row, table.convertColumnIndexToView(0), false);
+        return new java.awt.event.MouseEvent(table, java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
+            0, cell.x + 2, cell.y + 2, 2, false, java.awt.event.MouseEvent.BUTTON1);
+    }
     private void coreLinksFlow() throws Exception {
         var arm = core("ARM:LE:32:v8", "arm", "arm.bin", new long[] {0x8000, 0, 0x9000, 0x200}, "symbols.tsv");
         var dsp = core("C6000:LE:32:default", "dsp", "dsp.bin", new long[] {0x1000, 0}, "symbols.tsv");
@@ -290,11 +295,13 @@ public class C6000GuiIntegration implements GhidraLaunchable {
             var root = panel.getComponent();
             var table = descendants(root).stream().filter(c -> c instanceof JTable t &&
                 "Cross-core handoffs".equals(t.getAccessibleContext().getAccessibleName())).map(c -> (JTable)c).findFirst().orElseThrow();
+            var useTable = descendants(root).stream().filter(c -> c instanceof JTable t &&
+                "Buffer use".equals(t.getAccessibleContext().getAccessibleName())).map(c -> (JTable)c).findFirst().orElseThrow();
             var status = descendants(root).stream().filter(c -> c instanceof JTextArea).map(c -> (JTextArea)c).findFirst().orElseThrow();
             var manager = tool.getService(ProgramManager.class);
             swing(() -> { manager.openProgram(arm);tool.showComponentProvider(panel, true); });
             waitFor(() -> plugin.program() == arm, "ARM program activation");
-            swing(() -> check(!action("Go to Other Core").isEnabledForContext(context(arm, 0x8014)), "Jump enabled before any search"));
+            swing(() -> check(!action("Go to Other Core").isEnabledForContext(context(arm, 0x8024)), "Jump enabled before any search"));
             swing(() -> manager.openProgram(dsp));
             waitFor(() -> plugin.program() == dsp && descendants(root).stream().filter(c -> c instanceof JComboBox<?>)
                 .allMatch(c -> Set.of("arm", "dsp").contains(String.valueOf(((JComboBox<?>)c).getSelectedItem()))), "core programs offered in the panel");
@@ -303,34 +310,41 @@ public class C6000GuiIntegration implements GhidraLaunchable {
             waitFor(() -> table.getRowCount() == 4, "cross-core links");
             swing(() -> {
                 check(status.getText().contains("channel 5"), "Unmatched channel not reported: " + status.getText());
+                while (!table.getValueAt(table.getSelectedRow(), 0).equals("Channel 0")) table.setRowSelectionInterval(table.getSelectedRow() + 1, table.getSelectedRow() + 1);
+                check(useTable.getRowCount() == 3 && useTable.getValueAt(0, 0).equals("ARM") && useTable.getValueAt(0, 3).equals("Fills (store)") &&
+                    useTable.getValueAt(1, 0).equals("DSP") && useTable.getValueAt(1, 3).equals("Reads (load)"), "Wrong buffer uses for channel 0");
                 capture(tool.getToolFrame(), "core-links.png");
                 var jump = action("Go to Other Core");
-                check(jump.isEnabledForContext(context(dsp, 0x10dc)), "Jump unavailable at a linked DSP call");
+                check(jump.isEnabledForContext(context(dsp, 0x10e8)), "Jump unavailable at a linked DSP call");
                 check(!jump.isEnabledForContext(context(dsp, 0x1400)), "Jump enabled in an unlinked function");
                 check(!jump.isEnabledForContext(context(foreign, 0x1000)), "Jump enabled for an unrelated program");
-                jump.actionPerformed(context(dsp, 0x10dc));
+                jump.actionPerformed(context(dsp, 0x10e8));
             });
-            waitFor(() -> at(arm, 0x8014), "jump from the DSP to the ARM");checks++;
-            swing(() -> action("Go to Other Core").actionPerformed(context(arm, 0x8014)));
-            waitFor(() -> at(dsp, 0x10dc), "jump from the ARM back to the DSP");checks++;
+            waitFor(() -> at(arm, 0x8024), "jump from the DSP to the ARM");checks++;
+            swing(() -> action("Go to Other Core").actionPerformed(context(arm, 0x8024)));
+            waitFor(() -> at(dsp, 0x10e8), "jump from the ARM back to the DSP");checks++;
+            swing(() -> action("Go to Other Core").actionPerformed(context(dsp, 0x10f4)));
+            waitFor(() -> at(arm, 0x8024), "jump from the code that reads the buffer");checks++;
+            swing(() -> useTable.dispatchEvent(doubleClick(useTable, 1)));
+            waitFor(() -> at(dsp, 0x10f4), "double-click to a buffer use");checks++;
+            swing(() -> action("Go to Other Core").actionPerformed(context(arm, 0x8024)));
+            waitFor(() -> at(dsp, 0x10e8), "return to the linked DSP call");checks++;
             // arm_main links to several DSP calls, so the panel asks which one instead of jumping.
             swing(() -> {
                 action("Go to Other Core").actionPerformed(context(arm, 0x8000));
                 check(table.getSelectedRow() >= 0 && status.getText().startsWith("4 places"), "Several targets not offered: " + status.getText());
             });
-            check(at(dsp, 0x10dc), "Ambiguous jump moved the cursor");
+            check(at(dsp, 0x10e8), "Ambiguous jump moved the cursor");
             swing(() -> {
                 int row = 0;while (!table.getValueAt(row, 0).equals("Channel 1")) row++;
-                var cell = table.getCellRect(row, table.convertColumnIndexToView(0), false);
-                table.dispatchEvent(new java.awt.event.MouseEvent(table, java.awt.event.MouseEvent.MOUSE_CLICKED, System.currentTimeMillis(),
-                    0, cell.x + 2, cell.y + 2, 2, false, java.awt.event.MouseEvent.BUTTON1));
+                table.dispatchEvent(doubleClick(table, row));
             });
-            waitFor(() -> at(arm, 0x8038), "double-click to the other core");checks++;
+            waitFor(() -> at(arm, 0x805c), "double-click to the other core");checks++;
             waitFor(() -> arm.getConsumerList().size() + dsp.getConsumerList().size() == consumers + 2, "search released its programs");checks++;
             swing(() -> manager.closeProgram(dsp, true));
             waitFor(() -> table.getRowCount() == 0, "links dropped with a closed program");checks++;
             swing(() -> {
-                check(!action("Go to Other Core").isEnabledForContext(context(arm, 0x8014)), "Jump enabled after a program closed");
+                check(!action("Go to Other Core").isEnabledForContext(context(arm, 0x8024)), "Jump enabled after a program closed");
                 manager.closeProgram(arm, true);
                 manager.setCurrentProgram(foreign);
             });
