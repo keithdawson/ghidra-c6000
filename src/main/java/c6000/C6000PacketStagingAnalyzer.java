@@ -696,8 +696,8 @@ public final class C6000PacketStagingAnalyzer extends AbstractAnalyzer {
 				Register field = program.getRegister(name);
 				BigInteger now = ins.getValue(field, false);
 				int want = wanted.getOrDefault(ins.getAddress(), Map.of()).getOrDefault(name, 0);
-				// The wrapper also carries a latched branch's landing behind a plain instruction.
-				if (name.equals("c_staged") && landing(ins) && !inert(ins)) want = 1;
+				// The wrapper also carries a latched branch's landing behind a plain instruction, and a loop's marks.
+				if (name.equals("c_staged") && (landing(ins) && !inert(ins) || C6000HardwareLoops.marked(ins))) want = 1;
 				if ((now == null ? 0 : now.intValue()) != want) change.put(field, BigInteger.valueOf(want));
 			}
 			if (change.isEmpty()) continue;

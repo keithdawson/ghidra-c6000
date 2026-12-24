@@ -156,6 +156,14 @@ define context contextreg
   c_land2_t     = (99,101) noflow
   c_land2_sure  = (102,102) noflow
   c_land2_disp  = (103,122) signed noflow
+  # A loop-buffer loop shown as an ordinary loop, set by C6000HardwareLoops where c_inert_wrap is 3
+  # and c_staged is 1. No branch latches or lands there, so the bits of those fields are free.
+  # No range may equal another field's: Ghidra would make both follow flow.
+  c_loop_act   = (73,75) noflow # what follows the instruction; see the constructors
+  c_loop_keep  = (72,72) noflow # the instruction itself runs in place
+  c_loop_setup = (76,76) noflow # the SPMASKed instructions run here; for a while test: z
+  c_loop_extra = (77,79) noflow # iterations SPLOOPD runs beyond ILC; for a while test: creg
+  c_loop_dist  = (80,91) noflow # halfwords to the body's start or past the loop
 @if ENDIAN == "big"
 @include "c6000_compact_context.sinc"
 @endif
@@ -657,12 +665,66 @@ Land2: is c_land2=3 & c_land2_ind=0 & LandTgt2 { local r:4 = C6000_LANDED; C6000
 @include "c6000_flow_delay.sinc"
 @include "c6000_semantics.sinc"
 define pcodeop c6000_pipeline;
+define pcodeop c6000_loop_setup;
 # The unreachable explicit build prevents SLEIGH from implicitly building the
 # operand BEFORE the userop. The native return hides the physical CFG; dynamic
 # injection supplies the exact scheduled CFG and its captured return target.
 :^instruction is c_schedule_entry=1 & instruction [ c_schedule_entry=0; c_flow_delay=0; ] { c6000_pipeline(); return [C6000_PIPE_RET]; build instruction; }
 :^instruction is c_schedule_entry=0 & c_staged=1 & StagePre & StagePost & StageCommit1 & StageCommit2 & Land1 & Land2 & instruction [ c_staged=0; ]
 { build StagePre; build instruction; build StagePost; build StageCommit1; build StageCommit2; build Land1; build Land2; }
+# Loop-buffer loops as ordinary loops (SPRUFE8B chapter 7). C6000HardwareLoops sets these only
+# where it proved that both compute the same registers. The SPLOOP packet runs the SPMASKed
+# setup and settles the count, the SPKERNEL packet ends in the branch back, and a while loop
+# whose iterations overlap leaves part way through its body. Loop-buffer commands and
+# SPMASKed instructions do nothing in place: the unreachable build only stops SLEIGH from
+# building the operand by itself.
+LoopBack: at is c_loop_dist [ at = inst_start - c_loop_dist * 2; ] { export *:4 at; }
+LoopPast: at is c_loop_dist [ at = inst_start + c_loop_dist * 2; ] { export *:4 at; }
+LoopExtra: count is c_loop_extra [ count = c_loop_extra + 0; ] { export *[const]:4 count; }
+LoopRuns: is c_loop_extra=1 & c_loop_setup=0 { local p:1 = (B0 != 0); export p; }
+LoopRuns: is c_loop_extra=1 & c_loop_setup=1 { local p:1 = (B0 == 0); export p; }
+LoopRuns: is c_loop_extra=2 & c_loop_setup=0 { local p:1 = (B1 != 0); export p; }
+LoopRuns: is c_loop_extra=2 & c_loop_setup=1 { local p:1 = (B1 == 0); export p; }
+LoopRuns: is c_loop_extra=3 & c_loop_setup=0 { local p:1 = (B2 != 0); export p; }
+LoopRuns: is c_loop_extra=3 & c_loop_setup=1 { local p:1 = (B2 == 0); export p; }
+LoopRuns: is c_loop_extra=4 & c_loop_setup=0 { local p:1 = (A1 != 0); export p; }
+LoopRuns: is c_loop_extra=4 & c_loop_setup=1 { local p:1 = (A1 == 0); export p; }
+LoopRuns: is c_loop_extra=5 & c_loop_setup=0 { local p:1 = (A2 != 0); export p; }
+LoopRuns: is c_loop_extra=5 & c_loop_setup=1 { local p:1 = (A2 == 0); export p; }
+LoopRuns: is c_loop_extra=6 & c_loop_setup=0 { local p:1 = (A0 != 0); export p; }
+LoopRuns: is c_loop_extra=6 & c_loop_setup=1 { local p:1 = (A0 == 0); export p; }
+LoopSetup: is c_loop_setup=0 { }
+LoopSetup: is c_loop_setup=1 { c6000_loop_setup(); }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=0 & c_loop_keep=0 & instruction [ c_inert_wrap=0; ]
+  { goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=1 & c_loop_keep=0 & LoopSetup & instruction [ c_inert_wrap=0; ]
+  { build LoopSetup; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=1 & c_loop_keep=1 & LoopSetup & instruction [ c_inert_wrap=0; ]
+  { build instruction; build LoopSetup; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=2 & c_loop_keep=0 & LoopSetup & LoopPast & instruction [ c_inert_wrap=0; ]
+  { build LoopSetup; if (ILC == 0) goto LoopPast; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=2 & c_loop_keep=1 & LoopSetup & LoopPast & instruction [ c_inert_wrap=0; ]
+  { build instruction; build LoopSetup; if (ILC == 0) goto LoopPast; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=3 & c_loop_keep=0 & LoopSetup & LoopExtra & instruction [ c_inert_wrap=0; ]
+  { build LoopSetup; ILC = ILC + LoopExtra; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=3 & c_loop_keep=1 & LoopSetup & LoopExtra & instruction [ c_inert_wrap=0; ]
+  { build instruction; build LoopSetup; ILC = ILC + LoopExtra; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=4 & c_loop_keep=0 & LoopBack & instruction [ c_inert_wrap=0; ]
+  { ILC = ILC - 1; if (ILC != 0) goto LoopBack; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=4 & c_loop_keep=1 & LoopBack & instruction [ c_inert_wrap=0; ]
+  { build instruction; ILC = ILC - 1; if (ILC != 0) goto LoopBack; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=5 & c_loop_keep=0 & LoopRuns & LoopBack & instruction [ c_inert_wrap=0; ]
+  { local again:1 = LoopRuns; if (again != 0) goto LoopBack; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=5 & c_loop_keep=1 & LoopRuns & LoopBack & instruction [ c_inert_wrap=0; ]
+  { build instruction; local again:1 = LoopRuns; if (again != 0) goto LoopBack; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=6 & c_loop_keep=0 & LoopRuns & LoopPast & instruction [ c_inert_wrap=0; ]
+  { local again:1 = LoopRuns; if (again == 0) goto LoopPast; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=6 & c_loop_keep=1 & LoopRuns & LoopPast & instruction [ c_inert_wrap=0; ]
+  { build instruction; local again:1 = LoopRuns; if (again == 0) goto LoopPast; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=7 & c_loop_keep=0 & LoopBack & instruction [ c_inert_wrap=0; ]
+  { goto LoopBack; build instruction; }
+:^instruction is c_schedule_entry=0 & c_staged=1 & c_inert_wrap=3 & c_loop_act=7 & c_loop_keep=1 & LoopBack & instruction [ c_inert_wrap=0; ]
+  { build instruction; goto LoopBack; }
 with : c_schedule_entry=0 & c_staged=0 {
 # Figure F-8 pointer branches use op=110 (IRP) or 111 (NRP).
 # The op field overlaps the five-bit register field of Figure F-7; match

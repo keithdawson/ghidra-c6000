@@ -4475,7 +4475,7 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 
 	/** Cycles beyond the first that an instruction idles its execute packet. */
 	/** Idle cycles beyond the issue cycle, from C6000ExecutionPackets.cycles; none where untimed. */
-	private static int extraCycles(Program program, Instruction insn) {
+	static int extraCycles(Program program, Instruction insn) {
 		try {
 			Integer cycles = C6000ExecutionPackets.cycles(program, insn);
 			return cycles == null ? 0 : cycles - 1;

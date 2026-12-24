@@ -167,6 +167,12 @@
 
 ### Added
 
+* `C6000 Hardware Loops` shows software-pipelined `SPLOOP`, `SPLOOPD` and `SPLOOPW` loops
+  as ordinary loops in C. Default p-code ran each body once and never repeated it. A loop
+  changes only where its overlapping iterations are proved to compute the same registers as
+  whole iterations one after another (SPRUFE8B chapter 7); others keep their old p-code.
+  Import existing programs again to use this.
+
 * `C6000 Cross-Core Links` panel and `Go to Other Core`: with an ARM program and a DSP
   program open in one tool, lists where TI DSPLink starts the DSP, passes a buffer over a
   channel or sends a message to a named queue (`MSGQ`, or Codec Engine `Comm`), and jumps between the two ends. For each

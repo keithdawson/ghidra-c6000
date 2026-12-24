@@ -221,6 +221,7 @@ CORE = [
     case("parallel-inputs", "ParallelInputs", "C6000_PARALLEL_INPUTS_OK", analysis=True),
     ("core-links", ["arm.bin", "symbols.tsv"],
      [("CoreLinks", ["arm.bin", "symbols.tsv"], "C6000_CORE_LINKS_OK")], True),
+    case("hardware-loops", "HardwareLoops", "C6000_HARDWARE_LOOPS_OK", analysis=True),
     case("coff-exec", "CoffExec", "C6000_COFF_EXEC_OK", None, analysis=True),
     case("coff-object", "CoffObject", "C6000_COFF_OBJECT_OK", None, analysis=True),
     case("dm6446-profile", "Dm6446Profile", "C6000_DM6446_PROFILE_OK", None, analysis=True),

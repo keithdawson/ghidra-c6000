@@ -161,6 +161,13 @@ an ARM program that pass buffers and messages through DSPLink. Import the DSP im
 checks each link and its direction, the code that fills and reads each buffer, that empty-buffer swaps are not links, an unmatched
 channel, an unmatched and an unnamed queue, a queue and a channel reached through helper functions that end in a jump to the library, the address map and that neither program changes. The GUI check uses the same files.
 
+`tests/fixtures/hardware-loops.py IMAGE CASES.tsv [be]` writes `SPLOOP`, `SPLOOPD` and
+`SPLOOPW` loops with overlapping iterations, one with SPMASKed setup, and two that must
+stay as they are. Import it raw at 0x1000, auto-analyse it, then run
+`C6000HardwareLoopsTest.java CASES.tsv` beside `C6000ParallelInputsTest.java`: stepping
+the loops must give the buffer's registers, the C must hold the loops without buffer
+commands, and a second analysis must change nothing (SPRUFE8B chapter 7).
+
 `tests/fixtures/upgrade-v1.py IMAGE [be]` copies a packed program of the same ELF saved
 with the version 1 languages (`tests/fixtures/data/`). Import it with Ghidra's GZF loader
 and run `C6000ElfCompactTest.java upgraded`: the big-endian program must migrate to

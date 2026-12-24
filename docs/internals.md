@@ -290,6 +290,31 @@ staging; the call analyzer, the hazard analyzer, the low-half and jump-table ana
 and the exact-schedule compiler and its hashes use it, so staging never changes what they
 see.
 
+### Loop-buffer loops
+
+A loop buffer starts an iteration every II cycles, before the last one ends, so its body in
+address order is not what runs (SPRUFE8B chapter 7). `C6000HardwareLoopAnalyzer` runs
+after packet staging. For each loop `C6000HardwareLoops` takes the issue order from
+`C6000LoopBuffer` and records which writes each register read can see, in the buffer and in
+whole iterations run one after another with their staged writes. It compares them for every
+iteration count up to two more than overlap, along with the code that runs while the loop
+drains and the final registers. If all agree, `c_inert_wrap=3` with `c_staged=1` gives some
+bits of the latch and landing fields their `c_loop_*` meaning. The bits of `c_inert`,
+`c_land1` and `c_land2` stay 0, so nothing takes a marked instruction for a latched branch
+or a landing, and an instruction that has one refuses the loop:
+
+* the last instruction of the `SPLOOP` packet runs the SPMASKed setup through the
+  `c6000_loop_setup` injection (`C6000LoopSetupPayload`). `SPLOOP` then skips the loop if
+  `ILC` is 0, and `SPLOOPD` adds the iterations it runs beyond `ILC`;
+* the last instruction of the `SPKERNEL` packet counts `ILC` down or tests the `SPLOOPW`
+  predicate, and branches back;
+* a `SPLOOPW` whose iterations overlap has already started the next one when it stops, so
+  an instruction after the first stage leaves the loop instead;
+* loop-buffer commands and SPMASKed instructions do nothing in place.
+
+Converted loops are left alone when analysis runs again. Functions with an exact packet
+schedule are skipped.
+
 ### Call and return recovery
 
 The call analyzer recognizes a B or BNOP transfer as a returning call when its delay

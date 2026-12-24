@@ -360,6 +360,28 @@ worked example prints `0xFDBA`. The implementation follows the stated operation.
 
 ## Loops, interrupts and exceptions
 
+`C6000 Hardware Loops` shows a loop-buffer loop inside a function as an ordinary loop only
+where it proves that both compute the same registers (SPRUFE8B chapter 7). Otherwise the
+C shows the body once and does not repeat it, when:
+
+* it is a nested loop that reloads the buffer (`SPKERNELR`, `SPMASKR` or a predicated
+  `SPLOOP` or `SPLOOPD`), or its body uses `ILC`, branches or idles;
+* its body has a predicated load in a fetch packet with protected loads, whose cycles are
+  not modelled;
+* an instruction uses a value that an overlapping iteration, or code after the loop,
+  replaces earlier or later than whole iterations in order would;
+* it is a `SPLOOPW` whose iterations overlap and the code before it does not visibly set
+  the predicate to a value that continues, because the buffer finishes the first iteration
+  even when its first test fails;
+* a latched branch issues or lands on the instructions that would carry the loop's
+  branches.
+
+The proof covers registers, not memory. It assumes that loads and stores of different
+iterations, and the setup's, may be reordered as the buffer does, which a compiler does
+only after it has shown them independent. Hand-written code that relies on the overlap can
+differ. The masked setup runs through decompiler injection, so p-code emulation of such a
+loop stops at `c6000_loop_setup`.
+
 Software-loop instructions lift to named userops and receive analyzer bookmarks. The
 loop replay helper models buffer control separately from instruction execution. The
 exact compiler supports normal counted/while loops, but nested reload and loop
