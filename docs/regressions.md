@@ -155,6 +155,12 @@ a default value, compact slots and a packet across a fetch boundary. Import it r
 p-code must give the simultaneous-read results, and the swap must decompile as
 `param_2 - param_1` (SPRUFE8B 3.5, 4.2).
 
+`tests/fixtures/core-links.py IMAGE ARM.bin SYMBOLS.tsv [be]` writes a small DSP program and
+an ARM program that pass buffers and messages through DSPLink. Import the DSP image at `0x1000`, then run
+`C6000CoreLinksTest.java ARM.bin SYMBOLS.tsv`, which builds the ARM program in memory. It
+checks each link and its direction, the code that fills and reads each buffer, that empty-buffer swaps are not links, an unmatched
+channel, an unmatched and an unnamed queue, a queue and a channel reached through helper functions that end in a jump to the library, the address map and that neither program changes. The GUI check uses the same files.
+
 `tests/fixtures/upgrade-v1.py IMAGE [be]` copies a packed program of the same ELF saved
 with the version 1 languages (`tests/fixtures/data/`). Import it with Ghidra's GZF loader
 and run `C6000ElfCompactTest.java upgraded`: the big-endian program must migrate to

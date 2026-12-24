@@ -57,6 +57,8 @@ def main():
         for endian in ('le', 'be'):
             run([sys.executable, ROOT / 'tests/fixtures/pipeline-c67x.py', work / f'{endian}.bin', work / f'{endian}.json',
                  *(['be'] if endian == 'be' else [])], work / f'generate-{endian}.log', env, args.timeout)
+        run([sys.executable, ROOT / 'tests/fixtures/core-links.py', work / 'dsp.bin', work / 'arm.bin', work / 'symbols.tsv'],
+            work / 'generate-cores.log', env, args.timeout)
         classes = work / 'classes';classes.mkdir()
         classpath = os.pathsep.join(map(str, sorted((install / 'Ghidra').rglob('*.jar'))))
         run([java / 'bin/javac', '-cp', classpath, '-d', classes, ROOT / 'tests/gui/C6000GuiIntegration.java'],

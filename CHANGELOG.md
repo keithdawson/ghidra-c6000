@@ -167,6 +167,12 @@
 
 ### Added
 
+* `C6000 Cross-Core Links` panel and `Go to Other Core`: with an ARM program and a DSP
+  program open in one tool, lists where TI DSPLink starts the DSP, passes a buffer over a
+  channel or sends a message to a named queue (`MSGQ`, or Codec Engine `Comm`), and jumps between the two ends. For each
+  channel or queue link it lists the code on both cores that fills and reads the buffer. It also shows the map between ARM physical and
+  DSP addresses. Neither program is changed.
+
 * `BDEC` and `BPOS` run their delay slots before they branch, so a loop closed by one keeps
   the last five cycles of its body in C (SPRUFE8B 3.12, 4.2.6). One with another transfer in
   its window still branches at once.
