@@ -131,10 +131,10 @@ it: registers must match the cycle counts, a second analysis must change nothing
 C must subtract the old pointer from the loaded word (SPRUFE8B 4.2).
 
 `tests/fixtures/core-links.py IMAGE ARM.bin SYMBOLS.tsv [be]` writes a small DSP program and
-an ARM program that pass buffers through DSPLink. Import the DSP image at `0x1000`, then run
+an ARM program that pass buffers and messages through DSPLink. Import the DSP image at `0x1000`, then run
 `C6000CoreLinksTest.java ARM.bin SYMBOLS.tsv`, which builds the ARM program in memory. It
 checks each link and its direction, the code that fills and reads each buffer, that empty-buffer swaps are not links, an unmatched
-channel, the address map and that neither program changes. The GUI check uses the same files.
+channel, an unmatched and an unnamed queue, the address map and that neither program changes. The GUI check uses the same files.
 
 `tests/fixtures/counter-branch-window.py IMAGE CASES.tsv [be]` writes `BDEC` and `BPOS`
 with full delay slots: taken, not taken, a false predicate, a parallel counter reader and

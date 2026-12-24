@@ -23,13 +23,15 @@ import ghidra.program.model.symbol.SourceType;
 import ghidra.program.util.DefaultLanguageService;
 
 public class C6000CoreLinksTest extends GhidraScript {
-	private static final int CODE_SIZE = 0x200;
+	private static final int CODE_SIZE = 0x400, DATA_SIZE = 0x200;
 	private int checks;
 
 	@Override
 	protected void run() throws Exception {
 		List<String> symbols = Files.readAllLines(Path.of(getScriptArgs()[1]));
 		name(currentProgram, "dsp", symbols);
+		for (String row : symbols)
+			if (row.startsWith("dsp-label\t")) createLabel(toAddr(row.split("\t")[2]), row.split("\t")[1], true);
 		analyzeChanges(currentProgram);
 		Program arm = arm(Files.readAllBytes(Path.of(getScriptArgs()[0])), symbols);
 		try {
@@ -49,14 +51,22 @@ public class C6000CoreLinksTest extends GhidraScript {
 				"DSP start TO_DSP PROC_start _c_int00 entry point LIKELY",
 				"Channel 0 TO_DSP CHNL_issue execute SIO_reclaim LIKELY",
 				"Channel 1 TO_ARM CHNL_reclaim execute SIO_issue LIKELY",
-				"Channel 2 TO_ARM CHNL_reclaim direct SIO_put CERTAIN"))) && result.links().size() == 4,
+				"Channel 2 TO_ARM CHNL_reclaim direct SIO_put CERTAIN",
+				"Queue request TO_DSP MSGQ_put get_message MSGQ_get CERTAIN",
+				"Queue reply TO_ARM MSGQ_get serve MSGQ_put CERTAIN",
+				"Queue idle TO_DSP MSGQ_locate connect MSGQ_open CERTAIN"))) && result.links().size() == 7,
 				"links: " + result.links() + " notes: " + result.notes());
-			require(result.notes().equals(List.of("ARM code uses channel 5, but no DSP stream call was found for it.")),
+			require(result.notes().equals(List.of(
+				"ARM code uses channel 5, but no DSP stream call was found for it.",
+				"1 ARM message call could not be tied to a queue name: MSGQ_get at 0000834c in other_queue.",
+				"ARM code sends to queue nobody, but no DSP code that receives from it was found.")),
 				"notes: " + result.notes());
 
 			// Filling and reading, on the side where the link's direction puts each.
-			require(uses(result, 0).equals("arm_main WRITES store, fill WRITES store > double READS load, execute READS load"), uses(result, 0));
-			require(uses(result, 1).equals("drain READS load > double WRITES store, execute WRITES store"), uses(result, 1));
+			require(uses(result, "Channel 0").equals("arm_main WRITES store, fill WRITES store > double READS load, execute READS load"), uses(result, "Channel 0"));
+			require(uses(result, "Channel 1").equals("drain READS load > double WRITES store, execute WRITES store"), uses(result, "Channel 1"));
+			require(uses(result, "Queue request").equals("arm_send WRITES store > serve READS load"), uses(result, "Queue request"));
+			require(uses(result, "Queue reply").equals("arm_receive READS load > serve WRITES store"), uses(result, "Queue reply"));
 
 			var map = result.map();
 			require(map.source().startsWith("DSPLink table at 00009010"), map.source());
@@ -79,8 +89,8 @@ public class C6000CoreLinksTest extends GhidraScript {
 		println("C6000_CORE_LINKS_OK checks=" + checks);
 	}
 
-	private static String uses(C6000CoreLinks.Result result, int channel) {
-		var link = result.links().stream().filter(l -> l.handoff().equals("Channel " + channel)).findFirst().orElseThrow();
+	private static String uses(C6000CoreLinks.Result result, String handoff) {
+		var link = result.links().stream().filter(l -> l.handoff().equals(handoff)).findFirst().orElseThrow();
 		return names(link.armUses()) + " > " + names(link.dspUses());
 	}
 
@@ -96,11 +106,14 @@ public class C6000CoreLinksTest extends GhidraScript {
 		try {
 			var space = program.getAddressFactory().getDefaultAddressSpace();
 			var code = Arrays.copyOf(image, CODE_SIZE);
-			var data = Arrays.copyOfRange(image, CODE_SIZE, image.length);
+			var data = Arrays.copyOfRange(image, CODE_SIZE, CODE_SIZE + DATA_SIZE);
+			var offsets = Arrays.copyOfRange(image, CODE_SIZE + DATA_SIZE, image.length);
 			program.getMemory().createInitializedBlock("code", space.getAddress(0x8000),
 				new ByteArrayInputStream(code), code.length, monitor, false).setPermissions(true, false, true);
 			program.getMemory().createInitializedBlock("data", space.getAddress(0x9000),
-				new ByteArrayInputStream(data), data.length, monitor, false);
+				new ByteArrayInputStream(data), data.length, monitor, false).setWrite(true);
+			program.getMemory().createInitializedBlock(".got", space.getAddress(0x9400),
+				new ByteArrayInputStream(offsets), offsets.length, monitor, false).setWrite(true);
 			name(program, "arm", symbols);
 			analyzeAll(program);
 		}

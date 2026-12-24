@@ -51,7 +51,7 @@ consumer for the target program until completion.
 
 `C6000CoreLinksProvider` compares an open ARM program with an open C6000 program.
 `C6000CoreLinks` decompiles the callers of the DSPLink and SIO functions and matches them
-by channel number, `C6000CoreBuffers` follows the buffer of each link, and `C6000CoreMap`
+by channel number or queue name, `C6000CoreBuffers` follows the buffer of each link, and `C6000CoreMap`
 reads the address map. They only read, and none needs the GUI. `C6000CoreCode` gives the
 decompiler prototypes for the library functions from a separate empty program, because
 without them it drops arguments and the user's program must not change. Links stay out of the program database because Ghidra keeps one external reference

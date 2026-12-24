@@ -3,22 +3,26 @@ package c6000;
 
 import java.util.*;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import c6000.C6000CoreCode.*;
-import ghidra.program.model.address.*;
+import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.*;
-import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.program.model.pcode.*;
 import ghidra.program.model.symbol.Symbol;
 import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
 
 /**
- * Handoffs between an ARM program and a DSP program that talk through TI DSPLink: the start of the DSP and the
- * buffers passed over numbered channels. Reads both programs and changes neither.
+ * Handoffs between an ARM program and a DSP program that talk through TI DSPLink: the start of the DSP, the
+ * buffers passed over numbered channels, and the messages passed through named queues. Reads both programs and changes neither.
  *
  * ARM code names a channel by number (CHNL_issue, CHNL_reclaim). DSP code opens a DSP/BIOS stream whose device name
  * ends in that number (SIO_create "/dio_dsplink0") and keeps the returned handle, so each stream call is matched to
  * its channel through the place the handle is stored.
+ *
+ * Message queues have the same names on both cores. The receiver creates one (MSGQ_open) and the sender looks it up
+ * (MSGQ_locate); each keeps the queue number in a variable, which ties its MSGQ_get or MSGQ_put calls to the name.
+ * Codec Engine calls the same operations Comm_create, Comm_locate, Comm_get and Comm_put.
  */
 public final class C6000CoreLinks {
     public enum Direction { TO_DSP, TO_ARM }
@@ -39,6 +43,7 @@ public final class C6000CoreLinks {
 
     private static final Pattern CHANNEL_NAME = Pattern.compile("/\\S*dsplink(\\d+)");
     private static final int DSP_INPUT = 0, DSP_OUTPUT = 1; // DEV_INPUT and DEV_OUTPUT in DSP/BIOS dev.h
+    private static final int MAX_LISTED = 6;
 
     private C6000CoreLinks() {}
 
@@ -62,6 +67,12 @@ public final class C6000CoreLinks {
             monitor.setMessage("Reading DSP stream calls");
             var dspCalls = dspCode.calls(Set.of("SIO_create", "SIO_issue", "SIO_reclaim", "SIO_put", "SIO_get"), monitor);
             var ends = channels(armCode, armCalls, dspCode, dspCalls, links, notes);
+
+            monitor.setMessage("Reading message queue calls");
+            var armQueues = new Queues(armCode, "ARM", notes, monitor);
+            var dspQueues = new Queues(dspCode, "DSP", notes, monitor);
+            queues(armQueues, dspQueues, Direction.TO_DSP, ends, links, notes);
+            queues(dspQueues, armQueues, Direction.TO_ARM, ends, links, notes);
 
             monitor.setMessage("Following the buffers");
             var buffers = new C6000CoreBuffers(armCode, monitor);
@@ -143,7 +154,7 @@ public final class C6000CoreLinks {
             var stream = candidates.iterator().next();
             // Issue on an input stream hands over an empty buffer; reclaim on an output stream takes one back.
             if (receives != (stream.mode == DSP_INPUT)) continue;
-            boolean certain = direct != null || place.kind() == Kind.GLOBAL;
+            boolean certain = direct != null || place.kind() == Kind.GLOBAL || place.kind() == Kind.DATA_PAGE;
             dspEnds.computeIfAbsent(stream.channel, k -> new ArrayList<>()).add(new DspEnd(call, stream, certain));
         }
         if (unknownStreams > 0) notes.add(plural(unknownStreams, "DSP stream call") + " could not be tied to a channel.");
@@ -177,25 +188,96 @@ public final class C6000CoreLinks {
 
     private static String plural(int count, String noun) { return count + " " + noun + (count == 1 ? "" : "s"); }
 
+    // ---- Message queues ----
+
+    private record QueueEnd(Call call, boolean certain) {}
+
+    /** One program's message queue calls, by queue name. */
+    private static final class Queues {
+        private static final Set<String> OPEN = Set.of("MSGQ_open", "Comm_create"), LOCATE = Set.of("MSGQ_locate", "Comm_locate"),
+            PUT = Set.of("MSGQ_put", "Comm_put"), GET = Set.of("MSGQ_get", "Comm_get");
+        final Map<String, List<QueueEnd>> sends = new TreeMap<>(), receives = new TreeMap<>();
+        /** The calls that look up another program's queue, and those that create one. */
+        final Map<String, List<Call>> locates = new TreeMap<>(), opens = new TreeMap<>();
+        final String core;
+
+        Queues(C6000CoreCode code, String core, List<String> notes, TaskMonitor monitor) throws CancelledException {
+            this.core = core;
+            var opened = new HashMap<Place, Set<String>>();
+            var located = new HashMap<Place, Set<String>>();
+            var names = new HashSet<String>();
+            for (var set : List.of(OPEN, LOCATE, PUT, GET)) names.addAll(set);
+            var calls = code.calls(names, monitor);
+            for (Call call : calls) {
+                boolean opens = OPEN.contains(call.name());
+                if (!opens && !LOCATE.contains(call.name())) continue;
+                String name = code.text(call.argument(0));
+                Varnode queue = call.argument(1);
+                if (name == null) continue;
+                (opens ? this.opens : locates).computeIfAbsent(name, k -> new ArrayList<>()).add(call);
+                if (queue == null) continue;
+                Place place = code.place(queue, queue.getHigh().getHighFunction()).anyBase();
+                (opens ? opened : located).computeIfAbsent(place, k -> new HashSet<>()).add(name);
+            }
+            var unknown = new ArrayList<Call>();
+            for (Call call : calls) {
+                boolean sends = PUT.contains(call.name());
+                if (!sends && !GET.contains(call.name())) continue;
+                Place place = loadedFrom(code, call.argument(0));
+                var candidates = (sends ? located : opened).getOrDefault(place, Set.of());
+                if (candidates.size() != 1) { unknown.add(call); continue; }
+                (sends ? this.sends : receives).computeIfAbsent(candidates.iterator().next(), k -> new ArrayList<>())
+                    .add(new QueueEnd(call, place.kind() != Kind.FIELD));
+            }
+            if (!unknown.isEmpty()) notes.add(plural(unknown.size(), core + " message call") + " could not be tied to a queue name: "
+                + unknown.stream().limit(MAX_LISTED).map(c -> c.name() + " at " + c.at() + " in " + c.caller().getName()).collect(Collectors.joining(", "))
+                + (unknown.size() > MAX_LISTED ? " and others." : "."));
+        }
+    }
+
+    private static void queues(Queues from, Queues to, Direction direction, Ends ends, List<Link> links, List<String> notes) {
+        boolean toDsp = direction == Direction.TO_DSP;
+        // Without both message calls, the calls that name the queue still show where each core uses it.
+        var named = new HashSet<String>();
+        for (var located : from.locates.entrySet()) {
+            String name = located.getKey();
+            if (from.sends.containsKey(name) && to.receives.containsKey(name)) continue;
+            for (Call locate : located.getValue())
+                for (Call open : to.opens.getOrDefault(name, List.of())) {
+                    named.add(name);
+                    links.add(new Link("Queue " + name, direction, (toDsp ? locate : open).endpoint(), (toDsp ? open : locate).endpoint(),
+                        Confidence.CERTAIN, "Same queue name on both sides; not every call that sends or receives its messages was found"));
+                }
+        }
+        for (var sent : from.sends.entrySet()) {
+            String name = sent.getKey();
+            var receives = to.receives.get(name);
+            if (receives == null) {
+                if (!named.contains(name)) notes.add(from.core + " code sends to queue " + name + ", but no " + to.core + " code that receives from it was found.");
+                continue;
+            }
+            for (QueueEnd send : sent.getValue())
+                for (QueueEnd receive : receives) {
+                    Call arm = toDsp ? send.call : receive.call, dsp = toDsp ? receive.call : send.call;
+                    boolean certain = send.certain && receive.certain;
+                    ends.arm.put(arm.at(), arm);ends.dsp.put(dsp.at(), dsp);
+                    links.add(new Link("Queue " + name, direction, arm.endpoint(), dsp.endpoint(),
+                        certain ? Confidence.CERTAIN : Confidence.LIKELY, certain ? "Same queue name on both sides"
+                            : "Same queue name; the queue is matched by the structure field that holds it"));
+                }
+        }
+        for (String name : to.receives.keySet())
+            if (!from.sends.containsKey(name) && !named.contains(name))
+                notes.add(to.core + " code receives from queue " + name + ", but no " + from.core + " code that sends to it was found.");
+    }
+
     // ---- Streams ----
 
     private static OptionalInt channelName(C6000CoreCode code, Varnode argument) {
-        Long offset = code.pointer(argument);
-        Program program = code.program;
-        if (offset == null) return OptionalInt.empty();
-        var text = new StringBuilder();
-        try {
-            Address at = program.getAddressFactory().getDefaultAddressSpace().getAddress(offset);
-            for (int i = 0; i < 64; i++) {
-                byte c = program.getMemory().getByte(at.add(i));
-                if (c == 0) {
-                    var match = CHANNEL_NAME.matcher(text);
-                    return match.matches() ? OptionalInt.of(Integer.parseInt(match.group(1))) : OptionalInt.empty();
-                }
-                text.append((char) (c & 0xff));
-            }
-        } catch (MemoryAccessException | AddressOutOfBoundsException | NumberFormatException notAName) { return OptionalInt.empty(); }
-        return OptionalInt.empty();
+        String text = code.text(argument);
+        var match = text == null ? null : CHANNEL_NAME.matcher(text);
+        try { return match != null && match.matches() ? OptionalInt.of(Integer.parseInt(match.group(1))) : OptionalInt.empty(); }
+        catch (NumberFormatException tooLong) { return OptionalInt.empty(); }
     }
 
     /** The stream, when the handle comes straight from an SIO_create call in the same function. */

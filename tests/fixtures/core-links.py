@@ -2,13 +2,18 @@
 """A DSP and an ARM program that pass buffers through DSPLink. Usage: IMAGE ARM.bin SYMBOLS.tsv [be].
 
 Written for this test; no TI or third-party code. The DSP image loads at 0x1000. The ARM image
-has code for 0x8000 and, from CODE_SIZE on, data for 0x9000: a LINKCFG_MemEntry table as in
-DSPLink's linkcfgdefs.h. Symbol rows: core, name, address. Every library function is a bare return.
+has code for 0x8000; from CODE_SIZE on, data for 0x9000, with a LINKCFG_MemEntry table as in
+DSPLink's linkcfgdefs.h; and last a global offset table for 0x9400. Symbol rows: core, name, address. Every library function is a bare return.
 
 DSP: create() opens input stream 0 and output stream 1 and keeps the handles in a structure;
 execute() loads them again. SIO_issue on the input stream and SIO_reclaim on the output stream
 only swap empty buffers, so they are not handoffs. execute() and double() both read and write the buffer. direct() writes to stream 2, which it opens itself.
 ARM: main() fills one word of the buffer itself, fill() another, and drain() reads it. Channel 0 out, 1 and 2 back, and channel 5, which the DSP never opens.
+
+Queues: the ARM sends to "request" and "nobody" and receives from "reply". The DSP keeps its two queues at offsets
+from the data page register, receives through the wrapper get_message(), and replies through a far-call stub.
+other_queue() receives from a queue it was given, so its name is unknown. It also looks up "idle", which the DSP
+creates and never reads.
 """
 
 from pathlib import Path
@@ -19,15 +24,22 @@ import sys
 shared = runpy.run_path(str(Path(__file__).with_name("parallel-inputs.py")))
 A, B, NOP5, LDW, STW = (shared[name] for name in ("A", "B", "NOP5", "LDW", "STW"))
 mv, mvk, addk, memory = (shared[name] for name in ("mv", "mvk", "addk", "memory"))
-DSP, ARM, ARM_DATA, CODE_SIZE = 0x1000, 0x8000, 0x9000, 0x200
-NAMES, DSP_SIZE = 0x1800, 0x900
+DSP, ARM, ARM_DATA, CODE_SIZE, DATA_SIZE = 0x1000, 0x8000, 0x9000, 0x400, 0x200
+GOT, GOT_SIZE = 0x9400, 0x10
+NAMES, DATA_PAGE, DSP_SIZE = 0x1800, 0x1A00, 0xB00
 
-DSP_AT = {"_c_int00": 0x1000, "create": 0x1040, "execute": 0x10C0, "direct": 0x1200, "double": 0x1300}
+DSP_AT = {"_c_int00": 0x1000, "create": 0x1040, "execute": 0x10C0, "direct": 0x1200, "double": 0x1300,
+          "connect": 0x1600, "get_message": 0x1680, "serve": 0x16C0}
 DSP_AT |= {name: 0x1400 + 0x20 * i for i, name in enumerate(
-    ("_SIO_create", "_SIO_issue", "_SIO_reclaim", "_SIO_put"))}
+    ("_SIO_create", "_SIO_issue", "_SIO_reclaim", "_SIO_put",
+     "_MSGQ_open", "_MSGQ_locate", "_MSGQ_get", "$Tramp$L$PI$$_MSGQ_put"))}
 ARM_AT = {"arm_main": 0x8000, "PROC_start": 0x8100, "CHNL_issue": 0x8110, "CHNL_reclaim": 0x8120,
-          "setup": 0x8140, "fill": 0x8160, "drain": 0x8180}
+          "setup": 0x8140, "fill": 0x8160, "drain": 0x8180,
+          "MSGQ_open": 0x81A0, "MSGQ_locate": 0x81B0, "MSGQ_put": 0x81C0, "MSGQ_get": 0x81D0,
+          "arm_connect": 0x8200, "arm_send": 0x8280, "arm_receive": 0x82E0, "other_queue": 0x8340}
 IO_REQUEST, BUFFER = 0x9100, 0x9110           # ChannelIOInfo, and the variable that keeps its buffer
+REQUEST_QUEUE, NOBODY_QUEUE, REPLY_QUEUE, MESSAGE, REPLY = range(0x9140, 0x9154, 4)
+QUEUE_NAMES = {"request": 0x9160, "reply": 0x9170, "nobody": 0x9180, "idle": 0x9190}
 
 
 def call(name):
@@ -40,6 +52,10 @@ def leave(register):
 
 def mode(value):
     return [mvk(value, B + 4)]
+
+
+def data_page(offset, register):                              # register = B14 + offset
+    return [mv(B + 14, register), addk(offset, register, register)]
 
 
 KEEP_RETURN = [mv(B + 3, B + 11)]
@@ -64,6 +80,17 @@ DSP_CODE = {
                memory(STW, A + 4, A + 5, offset=2)] + leave(B + 3),
     "direct": KEEP_RETURN + [mvk(NAMES + 0x40, A + 4), *mode(1), call("_SIO_create"),
                              mv(A + 4, A + 10), mv(A + 10, A + 4), call("_SIO_put")] + leave(B + 11),
+    "connect": KEEP_RETURN + [mvk(NAMES + 0x60, A + 4), *data_page(4, B + 4), mvk(0, A + 6), call("_MSGQ_open"),
+                              mvk(NAMES + 0x70, A + 4), *data_page(8, B + 4), mvk(0, A + 6), call("_MSGQ_locate"),
+                              mvk(NAMES + 0x80, A + 4), *data_page(12, B + 4), mvk(0, A + 6), call("_MSGQ_open")]
+               + leave(B + 11),
+    "get_message": KEEP_RETURN + [mv(A + 4, B + 4), memory(LDW, B + 14, A + 4, offset=1), mvk(-1, A + 6), NOP5,
+                                  call("_MSGQ_get")] + leave(B + 11),
+    "serve": KEEP_RETURN + [addk(-16, B + 15, B + 15), mv(B + 15, A + 4), addk(8, A + 4, A + 4), call("get_message"),
+                            memory(LDW, B + 15, B + 4, offset=2), NOP5, memory(LDW, B + 4, B + 5, offset=5), NOP5,
+                            memory(STW, B + 4, B + 5, offset=6), memory(LDW, B + 14, A + 4, offset=2), NOP5,
+                            call("$Tramp$L$PI$$_MSGQ_put"), addk(8, B + 15, B + 15), addk(8, B + 15, B + 15)]
+             + leave(B + 11),
 }
 
 
@@ -83,7 +110,25 @@ def arm_channel(name, channel):
     return [0xE3A00000, 0xE3A01000 | channel, *IO[name], arm_bl(name)]   # MOV r0,#0; MOV r1,#channel; BL name
 
 
-BX_LR = 0xE12FFF1E
+BX_LR, PUSH, POP = 0xE12FFF1E, 0xE92D4010, 0xE8BD8010
+
+
+def pooled(items):                                             # ("=", register, value) loads value from after the code
+    values = [item[2] for item in items if isinstance(item, tuple)]
+    code, used = [], 0
+    for item in items:
+        if isinstance(item, tuple):
+            code.append(0xE59F0000 | item[1] << 12 | 4 * (len(items) + used - len(code) - 2))
+            used += 1
+        else:
+            code.append(item)
+    return code + values
+
+
+def load(register):                                            # LDR register,[register]
+    return 0xE5900000 | register << 16 | register << 12
+
+
 ARM_CODE = {
     "arm_main": [0xE92D4010, 0xE3A00000, arm_bl("PROC_start"),
                  ldr(3, POOL), 0xE5933000, 0xE5830000,         # LDR r3,[r3]; STR r0,[r3]: fill the buffer
@@ -93,6 +138,18 @@ ARM_CODE = {
     # setup() copies the pointer into the request; fill() uses the original and drain() the copy.
     "setup": [ldr(3, 0x8154), 0xE5933000, ldr(2, 0x8158), 0xE5823000, BX_LR, BUFFER, IO_REQUEST],
     "fill": [ldr(3, 0x8170), 0xE5933000, 0xE5830004, BX_LR, BUFFER],               # STR r0,[r3,#4]
+    # The first name is addressed relative to the program counter, and one queue through the global offset table.
+    "arm_connect": pooled([PUSH, ("=", 0, QUEUE_NAMES["reply"] - (ARM_AT["arm_connect"] + 16)), 0xE08F0000,   # ADD r0,pc,r0
+                           ("=", 1, REPLY_QUEUE), 0xE3A02000, arm_bl("MSGQ_open"),
+                           ("=", 0, QUEUE_NAMES["request"]), ("=", 1, GOT), load(1), 0xE3A02000, arm_bl("MSGQ_locate"),
+                           ("=", 0, QUEUE_NAMES["nobody"]), ("=", 1, NOBODY_QUEUE), 0xE3A02000, arm_bl("MSGQ_locate"), POP]),
+    "arm_send": pooled([PUSH, ("=", 1, MESSAGE), load(1), 0xE5810014,                                         # STR r0,[r1,#20]
+                        ("=", 0, GOT), load(0), load(0), arm_bl("MSGQ_put"),
+                        ("=", 0, NOBODY_QUEUE), load(0), 0xE3A01000, arm_bl("MSGQ_put"), POP]),
+    "arm_receive": pooled([PUSH, ("=", 0, REPLY_QUEUE), load(0), 0xE3E01000, ("=", 2, REPLY), arm_bl("MSGQ_get"),
+                           ("=", 3, REPLY), load(3), 0xE5930018, POP]),                                       # LDR r0,[r3,#24]
+    "other_queue": pooled([PUSH, 0xE3E01000, ("=", 2, REPLY), arm_bl("MSGQ_get"),
+                           ("=", 0, QUEUE_NAMES["idle"]), ("=", 1, 0x9154), 0xE3A02000, arm_bl("MSGQ_locate"), POP]),
     "drain": [ldr(3, 0x8190), 0xE5933000, 0xE5930008, BX_LR, IO_REQUEST],          # LDR r0,[r3,#8]
 }
 # name, ARM physical, DSP virtual, ARM virtual, size, shared
@@ -116,6 +173,9 @@ def build(big):
         text = b"/dio_dsplink%d" % channel
         start = NAMES - DSP + 0x20 * channel
         dsp[start:start + len(text)] = text
+    dsp[NAMES - DSP + 0x60:NAMES - DSP + 0x60 + 7] = b"request"
+    dsp[NAMES - DSP + 0x70:NAMES - DSP + 0x70 + 5] = b"reply"
+    dsp[NAMES - DSP + 0x80:NAMES - DSP + 0x80 + 4] = b"idle"
     arm = bytearray(CODE_SIZE)
     struct.pack_into(order + "I", arm, POOL - ARM, IO_REQUEST)
     for name, at in ARM_AT.items():
@@ -123,7 +183,11 @@ def build(big):
     arm += bytes(0x10)                                         # the table need not start the block
     for index, (name, *fields) in enumerate(MEMORY):
         arm += struct.pack(order + "I32s5I", index, name.encode(), *fields)
-    arm += bytes(CODE_SIZE + 0x200 - len(arm))
+    arm += bytes(CODE_SIZE + DATA_SIZE - len(arm))
+    for name, at in QUEUE_NAMES.items():
+        start = CODE_SIZE + at - ARM_DATA
+        arm[start:start + len(name)] = name.encode()
+    arm += struct.pack(order + "I", REQUEST_QUEUE) + bytes(GOT_SIZE - 4)
     return dsp, arm
 
 
@@ -132,4 +196,5 @@ if __name__ == "__main__":
     for path, image in zip(sys.argv[1:], images):
         Path(path).write_bytes(image)
     rows = [("dsp", *item) for item in DSP_AT.items()] + [("arm", *item) for item in ARM_AT.items()]
-    Path(sys.argv[3]).write_text("".join(f"{core}\t{name}\t{at:x}\n" for core, name, at in rows))
+    Path(sys.argv[3]).write_text("".join(f"{core}\t{name}\t{at:x}\n" for core, name, at in rows)
+                                 + f"dsp-label\t$bss\t{DATA_PAGE:x}\n")

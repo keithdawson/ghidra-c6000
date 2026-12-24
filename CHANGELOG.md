@@ -17,9 +17,9 @@
   registers and `INTGEN`. Other peripherals, such as EDMA3, have blocks but no register
   names yet. Select it by hand; COFF and ELF files do not identify the device.
 * `C6000 Cross-Core Links` panel and `Go to Other Core`: with an ARM program and a DSP
-  program open in one tool, lists where TI DSPLink starts the DSP or passes a buffer over a
-  channel, and jumps between the two ends. For each channel link it lists the code on both
-  cores that fills and reads the buffer. It also shows the map between ARM physical and
+  program open in one tool, lists where TI DSPLink starts the DSP, passes a buffer over a
+  channel or sends a message to a named queue (`MSGQ`, or Codec Engine `Comm`), and jumps between the two ends. For each
+  channel or queue link it lists the code on both cores that fills and reads the buffer. It also shows the map between ARM physical and
   DSP addresses. Neither program is changed.
 
 * `C6000 Hardware Loops` shows software-pipelined `SPLOOP`, `SPLOOPD` and `SPLOOPW` loops

@@ -205,7 +205,7 @@ final class C6000CoreLinksProvider extends ComponentProviderAdapter {
         arm = armProgram;dsp = dspProgram;
         show(result.links(), result.map().regions(), result.map().source());
         var text = new StringBuilder(result.links().isEmpty()
-            ? "No DSPLink handoffs found. Stripped programs need the DSPLink functions, such as CHNL_issue and SIO_create, named first."
+            ? "No DSPLink handoffs found. Stripped programs need the DSPLink functions, such as CHNL_issue, MSGQ_open and SIO_create, named first."
             : result.links().size() + (result.links().size() == 1 ? " link" : " links") + " found.");
         for (String note : result.notes()) text.append('\n').append(note);
         status.setText(text.toString());status.setCaretPosition(0);

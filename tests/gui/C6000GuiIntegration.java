@@ -263,7 +263,7 @@ public class C6000GuiIntegration implements GhidraLaunchable {
         transaction(p, "Synthetic " + name, () -> {
             for (int n = 0; n < blocks.length; n += 2) { // start address, file offset
                 int end = n + 3 < blocks.length ? (int)blocks[n + 3] : bytes.length;
-                p.getMemory().createInitializedBlock("block" + n, space.getAddress(blocks[n]),
+                p.getMemory().createInitializedBlock(n == 4 ? ".got" : "block" + n, space.getAddress(blocks[n]),
                     new ByteArrayInputStream(bytes, (int)blocks[n + 1], end - (int)blocks[n + 1]), end - blocks[n + 1], TaskMonitor.DUMMY, false).setPermissions(true, n != 0, n == 0);
             }
             for (String row : Files.readAllLines(work.resolve(symbols))) {
@@ -287,7 +287,7 @@ public class C6000GuiIntegration implements GhidraLaunchable {
             0, cell.x + 2, cell.y + 2, 2, false, java.awt.event.MouseEvent.BUTTON1);
     }
     private void coreLinksFlow() throws Exception {
-        var arm = core("ARM:LE:32:v8", "arm", "arm.bin", new long[] {0x8000, 0, 0x9000, 0x200}, "symbols.tsv");
+        var arm = core("ARM:LE:32:v8", "arm", "arm.bin", new long[] {0x8000, 0, 0x9000, 0x400, 0x9400, 0x600}, "symbols.tsv");
         var dsp = core("C6000:LE:32:default", "dsp", "dsp.bin", new long[] {0x1000, 0}, "symbols.tsv");
         int consumers = arm.getConsumerList().size() + dsp.getConsumerList().size();
         try {
@@ -307,9 +307,9 @@ public class C6000GuiIntegration implements GhidraLaunchable {
                 .allMatch(c -> Set.of("arm", "dsp").contains(String.valueOf(((JComboBox<?>)c).getSelectedItem()))), "core programs offered in the panel");
             check(action("Show C6000 Cross-Core Links").isEnabledForContext(context(arm, 0x8000)), "Panel action unavailable for an ARM program");
             swing(() -> button(root, "Find links").doClick());
-            waitFor(() -> table.getRowCount() == 4, "cross-core links");
+            waitFor(() -> table.getRowCount() == 7, "cross-core links");
             swing(() -> {
-                check(status.getText().contains("channel 5"), "Unmatched channel not reported: " + status.getText());
+                check(status.getText().contains("channel 5") && status.getText().contains("queue nobody"), "Unmatched handoffs not reported: " + status.getText());
                 while (!table.getValueAt(table.getSelectedRow(), 0).equals("Channel 0")) table.setRowSelectionInterval(table.getSelectedRow() + 1, table.getSelectedRow() + 1);
                 check(useTable.getRowCount() == 3 && useTable.getValueAt(0, 0).equals("ARM") && useTable.getValueAt(0, 3).equals("Fills (store)") &&
                     useTable.getValueAt(1, 0).equals("DSP") && useTable.getValueAt(1, 3).equals("Reads (load)"), "Wrong buffer uses for channel 0");

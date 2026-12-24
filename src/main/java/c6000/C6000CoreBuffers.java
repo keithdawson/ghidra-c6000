@@ -11,17 +11,19 @@ import ghidra.util.exception.CancelledException;
 import ghidra.util.task.TaskMonitor;
 
 /**
- * Finds the code that reads or writes the buffer a channel call passes. Starts from the place that holds the buffer
+ * Finds the code that reads or writes the buffer or message a call passes. Starts from the place that holds the buffer
  * pointer, follows copies of that pointer to other variables, and reports each memory access through any of them.
  *
  * Global variables are followed through the whole program; locals and structure fields only within their function,
  * because the same offset in another function may belong to another structure. A buffer passed to a function is
- * followed into it.
+ * followed into it. If the call itself sits in a function that was given the buffer, that function's callers count too.
  */
 final class C6000CoreBuffers {
-    private static final int MAX_PLACES = 16, MAX_FUNCTIONS = 200, MAX_CALL_DEPTH = 3;
-    /** Calls that hand the buffer over; they are the links themselves. */
-    private static final Set<String> HANDOFFS = Set.of("CHNL_issue", "CHNL_reclaim", "SIO_issue", "SIO_reclaim", "SIO_put", "SIO_get");
+    private static final int MAX_PLACES = 16, MAX_FUNCTIONS = 200, MAX_CALL_DEPTH = 3, MAX_WRAPPERS = 2;
+    /** Calls that hand the buffer over, which are the links themselves, and those that only manage it or its queue. */
+    private static final Set<String> HANDOFFS = Set.of("CHNL_issue", "CHNL_reclaim", "SIO_issue", "SIO_reclaim", "SIO_put", "SIO_get",
+        "MSGQ_put", "MSGQ_get", "MSGQ_alloc", "MSGQ_free", "MSGQ_getSrcQueue", "MSGQ_close", "MSGQ_release",
+        "Comm_put", "Comm_get", "Comm_alloc", "Comm_free", "Comm_getSrcQueue", "Comm_setSrcQueue");
 
     private final C6000CoreCode code;
     private final TaskMonitor monitor;
@@ -40,15 +42,16 @@ final class C6000CoreBuffers {
         var search = new Search();
         HighFunction high = code.decompile(call.caller(), monitor);
         if (high == null) return List.of();
-        // The argument is the buffer itself for SIO_issue; for the others it points to where the buffer pointer is kept.
-        // ChannelIOInfo starts with the buffer pointer (DSPLink chnldefs.h).
-        switch (call.name()) {
-            case "SIO_issue" -> search.origins(call.argument(1), high);
-            case "CHNL_reclaim" -> search.hold(call.argument(3), high);
-            case "CHNL_issue" -> search.hold(call.argument(2), high);
-            default -> search.hold(call.argument(1), high);
-        }
-        search.functions.add(call.caller());
+        // The argument is the buffer itself for SIO_issue and the queue sends; for the others it points to where the buffer
+        // pointer is kept. ChannelIOInfo starts with the buffer pointer (DSPLink chnldefs.h).
+        boolean itself = Set.of("SIO_issue", "MSGQ_put", "Comm_put").contains(call.name());
+        int index = switch (call.name()) {
+            case "CHNL_reclaim" -> 3;
+            case "CHNL_issue" -> 2;
+            case "MSGQ_get" -> C6000CoreLinks.isArm(code.program) ? 2 : 1;
+            default -> 1;
+        };
+        search.start(call.argument(index), itself, high, 0);
         search.run();
         return search.uses.stream().sorted(Comparator.comparing(Use::address)).toList();
     }
@@ -72,13 +75,33 @@ final class C6000CoreBuffers {
             }
         }
 
+        /** Programs often wrap these calls, so when the argument is the caller's own parameter, start in its callers too. */
+        void start(Varnode argument, boolean itself, HighFunction high, int depth) throws CancelledException {
+            if (argument == null) return;
+            functions.add(high.getFunction());
+            if (itself) origins(argument, high); else hold(argument, high);
+            Varnode given = C6000CoreCode.source(argument);
+            if (depth >= MAX_WRAPPERS || !given.isInput() || !(given.getHigh() instanceof HighParam parameter)) return;
+            Address wrapper = high.getFunction().getEntryPoint();
+            for (Function caller : code.referrers(wrapper).stream().limit(MAX_FUNCTIONS).toList()) {
+                HighFunction outer = code.decompile(caller, monitor);
+                if (outer == null) continue;
+                for (var ops = outer.getPcodeOps(); ops.hasNext();) {
+                    PcodeOp op = ops.next();
+                    if (op.getOpcode() == PcodeOp.CALL && op.getInput(0).getAddress().equals(wrapper))
+                        start(C6000CoreCode.argument(op, parameter.getSlot()), itself, outer, depth + 1);
+                }
+            }
+        }
+
         private void add(Place place) { if (place != null && places.size() < MAX_PLACES) places.add(place); }
         private void hold(Varnode pointer, HighFunction high) { if (pointer != null) add(code.place(pointer, high)); }
 
         /** Functions that use a global, directly or through an address constant kept beside ARM code. */
-        private Set<Function> readers(long offset) {
+        private Set<Function> readers(long offset) throws CancelledException {
             var at = code.program.getAddressFactory().getDefaultAddressSpace().getAddress(offset);
             var found = new LinkedHashSet<>(code.referrers(at));
+            found.addAll(code.dataPageUsers(offset, monitor));
             for (var reference : code.program.getReferenceManager().getReferencesTo(at))
                 if (code.program.getListing().getDefinedDataContaining(reference.getFromAddress()) != null)
                     found.addAll(code.referrers(reference.getFromAddress()));

@@ -28,7 +28,10 @@ final class C6000CoreCode implements AutoCloseable {
     private record Prototype(DataType result, List<DataType> parameters) {}
     private static Prototype prototype(DataType result, DataType... parameters) { return new Prototype(result, List.of(parameters)); }
 
-    /** DSPLink chnl.h and proc.h, DSP/BIOS sio.h, C string.h. */
+    /**
+     * DSPLink chnl.h, proc.h and msgq.h, DSP/BIOS sio.h and msgq.h, Codec Engine Comm.h, C string.h. The two msgq.h files order the last
+     * two parameters of MSGQ_get and MSGQ_alloc differently; all of them are one word, so one prototype fits both.
+     */
     private static final Map<String, Prototype> LIBRARY = Map.ofEntries(
         Map.entry("PROC_start", prototype(INT, INT)),
         Map.entry("CHNL_issue", prototype(INT, INT, INT, POINTER)),
@@ -38,11 +41,28 @@ final class C6000CoreCode implements AutoCloseable {
         Map.entry("SIO_reclaim", prototype(INT, POINTER, POINTER, POINTER)),
         Map.entry("SIO_put", prototype(INT, POINTER, POINTER, INT)),
         Map.entry("SIO_get", prototype(INT, POINTER, POINTER)),
+        Map.entry("MSGQ_open", prototype(INT, POINTER, POINTER, POINTER)),
+        Map.entry("MSGQ_locate", prototype(INT, POINTER, POINTER, POINTER)),
+        Map.entry("MSGQ_put", prototype(INT, INT, POINTER)),
+        Map.entry("MSGQ_get", prototype(INT, INT, POINTER, POINTER)),
+        Map.entry("MSGQ_alloc", prototype(INT, INT, POINTER, POINTER)),
+        Map.entry("MSGQ_free", prototype(INT, POINTER)),
+        Map.entry("MSGQ_close", prototype(INT, INT)),
+        Map.entry("MSGQ_release", prototype(INT, INT)),
+        Map.entry("MSGQ_getSrcQueue", prototype(INT, POINTER, POINTER)),
+        Map.entry("Comm_create", prototype(POINTER, POINTER, POINTER, POINTER)),
+        Map.entry("Comm_locate", prototype(INT, POINTER, POINTER)),
+        Map.entry("Comm_put", prototype(INT, INT, POINTER)),
+        Map.entry("Comm_get", prototype(INT, INT, POINTER, INT)),
+        Map.entry("Comm_alloc", prototype(INT, INT, POINTER, INT)),
+        Map.entry("Comm_free", prototype(INT, POINTER)),
+        Map.entry("Comm_getSrcQueue", prototype(INT, POINTER, POINTER)),
+        Map.entry("Comm_setSrcQueue", prototype(VoidDataType.dataType, POINTER, INT)),
         Map.entry("memcpy", prototype(POINTER, POINTER, POINTER, INT)),
         Map.entry("memmove", prototype(POINTER, POINTER, POINTER, INT)),
         Map.entry("memset", prototype(POINTER, POINTER, INT, INT)));
 
-    private static final int DECOMPILE_SECONDS = 60;
+    private static final int DECOMPILE_SECONDS = 60, MAX_SUM_DEPTH = 6, MAX_NAME = 64;
 
     /** A call to a library function. */
     record Call(String name, Address at, Function caller, PcodeOp op) {
@@ -56,33 +76,56 @@ final class C6000CoreCode implements AutoCloseable {
     /** Functions that did not decompile, so whatever they do is missing from the search. */
     final List<String> failures = new ArrayList<>();
     private final ProgramDB prototypes;
+    /** Where the data page register is, or null if this processor has none. */
+    private final Address dataPage;
+    /** The value of that register, which TI's linker records as $bss; null if it is not known. */
+    private final Long dataPageStart;
+    private Map<Long, Set<Function>> dataPageUsers;
     private final DecompInterface decompiler;
+    private DecompInterface unjoined;
 
     C6000CoreCode(Program program, TaskMonitor monitor) throws CancelledException {
         this.program = program;
+        dataPage = C6000PacketContext.isC6000(program) ? program.getRegister("B14").getAddress() : null;
+        var start = dataPage == null ? null : program.getSymbolTable().getGlobalSymbols("$bss").stream().findFirst().orElse(null);
+        dataPageStart = start == null ? null : start.getAddress().getOffset();
         for (Function function : program.getFunctionManager().getFunctions(true)) {
             monitor.checkCancelled();
             Function real = function.isThunk() ? function.getThunkedFunction(true) : function;
-            String name = LIBRARY.containsKey(real.getName()) ? real.getName() : cName(real.getName());
+            String name = LIBRARY.containsKey(real.getName()) ? real.getName() : cName(farCallTarget(real.getName()));
             if (LIBRARY.containsKey(name)) library.put(function.getEntryPoint(), name);
         }
         prototypes = prototypes();
-        decompiler = new TypedDecompiler();
-        decompiler.toggleCCode(false);
-        if (!decompiler.openProgram(program)) {
-            String message = decompiler.getLastMessage();
-            close();
-            throw new IllegalStateException("Cannot decompile " + program.getName() + ": " + message);
-        }
+        try { decompiler = open(true); }
+        catch (IllegalStateException failed) { prototypes.release(this);throw failed; }
+    }
+
+    private DecompInterface open(boolean joinPredicates) {
+        var opened = new TypedDecompiler();
+        opened.toggleCCode(false);
+        var options = new DecompileOptions();
+        options.setPredicate(joinPredicates);
+        opened.setOptions(options);
+        if (opened.openProgram(program)) return opened;
+        String message = opened.getLastMessage();
+        opened.dispose();
+        throw new IllegalStateException("Cannot decompile " + program.getName() + ": " + message);
     }
 
     @Override public void close() {
         decompiler.dispose();
+        if (unjoined != null) unjoined.dispose();
         prototypes.release(this);
     }
 
     /** TI's COFF compiler puts an underscore before every C name. */
     static String cName(String name) { return name.startsWith("_") ? name.substring(1) : name; }
+
+    /** TI's linker reaches a distant function through a stub named $Tramp$L$PI$$ and the function's name. */
+    private static String farCallTarget(String name) {
+        int prefix = name.startsWith("$Tramp$") ? name.indexOf("$$") : -1;
+        return prefix < 0 ? name : name.substring(prefix + 2);
+    }
 
     /** The name of the library function that starts here, or null. */
     String libraryName(Address address) { return library.get(address); }
@@ -92,10 +135,15 @@ final class C6000CoreCode implements AutoCloseable {
         monitor.checkCancelled();
         Address entry = function.getEntryPoint();
         if (!decompiled.containsKey(entry)) {
-            var result = decompiler.decompileFunction(function, DECOMPILE_SECONDS, monitor);
+            var high = decompiler.decompileFunction(function, DECOMPILE_SECONDS, monitor).getHighFunction();
+            if (high == null) {
+                // Joining branches on the same condition can fail on predicated DSP code ("Illegal op in iblock").
+                if (unjoined == null) unjoined = open(false);
+                high = unjoined.decompileFunction(function, DECOMPILE_SECONDS, monitor).getHighFunction();
+            }
             monitor.checkCancelled();
-            decompiled.put(entry, result.getHighFunction());
-            if (result.getHighFunction() == null) failures.add(function.getName() + " in " + program.getName());
+            decompiled.put(entry, high);
+            if (high == null) failures.add(function.getName() + " in " + program.getName());
         }
         return decompiled.get(entry);
     }
@@ -115,11 +163,37 @@ final class C6000CoreCode implements AutoCloseable {
             for (var ops = high.getPcodeOps(); ops.hasNext();) {
                 PcodeOp op = ops.next();
                 String name = op.getOpcode() == PcodeOp.CALL ? library.get(op.getInput(0).getAddress()) : null;
-                if (name != null && names.contains(name)) found.add(new Call(name, op.getSeqnum().getTarget(), caller, op));
+                if (name == null || !names.contains(name)) continue;
+                // The decompiler can run on into the next function, which is then searched on its own.
+                Function owner = program.getFunctionManager().getFunctionContaining(op.getSeqnum().getTarget());
+                if (owner == null || owner.equals(caller)) found.add(new Call(name, op.getSeqnum().getTarget(), caller, op));
             }
         }
         found.sort(Comparator.comparing(Call::at));
         return found;
+    }
+
+    /**
+     * Functions that use this address as an offset from the data page register. The program has no references for
+     * these, because analysis does not know the register's value.
+     */
+    Set<Function> dataPageUsers(long address, TaskMonitor monitor) throws CancelledException {
+        if (dataPageStart == null) return Set.of();
+        if (dataPageUsers == null) {
+            var users = new HashMap<Long, Set<Function>>();
+            for (Instruction instruction : program.getListing().getInstructions(true)) {
+                monitor.checkCancelled();
+                Function function = null;
+                for (PcodeOp op : instruction.getPcode()) {
+                    if (op.getOpcode() != PcodeOp.INT_ADD || !op.getInput(0).getAddress().equals(dataPage) || !op.getInput(1).isConstant()) continue;
+                    if (function == null) function = program.getFunctionManager().getFunctionContaining(instruction.getAddress());
+                    long at = dataPageStart + (int) op.getInput(1).getOffset() & 0xffffffffL;
+                    if (function != null) users.computeIfAbsent(at, k -> new LinkedHashSet<>()).add(function);
+                }
+            }
+            dataPageUsers = users;
+        }
+        return dataPageUsers.getOrDefault(address, Set.of());
     }
 
     /** Functions with a reference to this address. */
@@ -208,40 +282,71 @@ final class C6000CoreCode implements AutoCloseable {
         return value;
     }
 
-    /** The value, if it is a constant or was read from a constant in read-only memory, as ARM code does for addresses. */
-    Long constant(Varnode value) {
+    /**
+     * The value, if it is fixed: a constant, a word read from memory that does not change, or a sum of those. ARM code
+     * keeps its addresses in such words, and position-independent code adds the program counter to them.
+     */
+    Long constant(Varnode value) { return constant(value, 0); }
+
+    private Long constant(Varnode value, int depth) {
         value = source(value);
-        if (value == null) return null;
+        if (value == null || depth > MAX_SUM_DEPTH) return null;
         if (value.isConstant()) return value.getOffset();
-        return isMemory(value) ? readOnlyWord(value) : null;
+        if (isMemory(value)) return fixedWord(value.getAddress(), value.getSize());
+        PcodeOp from = value.getDef();
+        if (from == null || value.getSize() != 4) return null;
+        switch (from.getOpcode()) {
+            case PcodeOp.INT_ADD, PcodeOp.PTRSUB -> {
+                Long base = constant(from.getInput(0), depth + 1);
+                Long offset = base == null ? null : constant(from.getInput(1), depth + 1);
+                return offset == null ? null : base + offset & 0xffffffffL;
+            }
+            case PcodeOp.LOAD -> {
+                Long at = constant(from.getInput(1), depth + 1);
+                return at == null ? null : fixedWord(address(at), 4);
+            }
+            default -> { return null; }
+        }
     }
 
-    private Long readOnlyWord(Varnode value) {
-        MemoryBlock block = program.getMemory().getBlock(value.getAddress());
-        if (value.getSize() != 4 || block == null || !block.isInitialized() || block.isWrite() || block.isVolatile()) return null;
-        try { return Integer.toUnsignedLong(program.getMemory().getInt(value.getAddress())); }
+    /** A word in read-only memory, or in an ELF global offset table, which only the loader writes. */
+    private Long fixedWord(Address at, int size) {
+        MemoryBlock block = program.getMemory().getBlock(at);
+        if (size != 4 || block == null || !block.isInitialized() || block.isVolatile()) return null;
+        if (block.isWrite() && !block.getName().equals(".got")) return null;
+        try { return Integer.toUnsignedLong(program.getMemory().getInt(at)); }
         catch (MemoryAccessException unreadable) { return null; }
+    }
+
+    private Address address(long offset) {
+        return program.getAddressFactory().getDefaultAddressSpace().getAddress(offset & 0xffffffffL);
     }
 
     static boolean isMemory(Varnode value) {
         return value.getAddress().isMemoryAddress() && !value.isConstant() && !value.isUnique() && !value.isRegister();
     }
 
-    /** A constant pointer, which the decompiler writes as a constant or as PTRSUB(0, offset). */
-    Long pointer(Varnode value) {
-        Long fixed = constant(value);
-        if (fixed != null) return fixed;
-        value = source(value);
-        PcodeOp from = value == null ? null : value.getDef();
-        if (from == null || from.getOpcode() != PcodeOp.PTRSUB) return null;
-        Long base = constant(from.getInput(0)), offset = constant(from.getInput(1));
-        return base == null || offset == null ? null : base + offset;
+    /** The C string this argument points to, or null if the pointer is not fixed or no printable string is there. */
+    String text(Varnode pointer) {
+        Long at = constant(pointer);
+        if (at == null) return null;
+        var text = new StringBuilder();
+        try {
+            for (int i = 0; i < MAX_NAME; i++) {
+                char c = (char) (program.getMemory().getByte(address(at).add(i)) & 0xff);
+                if (c == 0) return text.isEmpty() ? null : text.toString();
+                if (c < 0x20 || c > 0x7e) return null;
+                text.append(c);
+            }
+        } catch (MemoryAccessException | AddressOutOfBoundsException notText) { return null; }
+        return null;
     }
 
-    enum Kind { GLOBAL, STACK, FIELD }
+    enum Kind { GLOBAL, DATA_PAGE, STACK, FIELD }
 
     /**
-     * A memory location: a fixed address, a local variable of one function, or an offset from an unknown pointer.
+     * A memory location: a fixed address, an offset from the C6000 data page register where its value is unknown (also
+     * a global variable, since that register is the same in the whole program), a local variable of one function, or an offset from an unknown pointer.
      * The base is that pointer; without it, every structure with a field at this offset counts as the same place.
      */
     record Place(Kind kind, long offset, Address function, Varnode base) {
@@ -256,7 +361,7 @@ final class C6000CoreCode implements AutoCloseable {
     Place place(Varnode pointer, HighFunction high) {
         long offset = 0;
         for (int step = 0; step < 32; step++) {
-            Long fixed = pointer(pointer);
+            Long fixed = constant(pointer);
             if (fixed != null) return Place.global(fixed + offset);
             pointer = source(pointer);
             PcodeOp from = pointer == null ? null : pointer.getDef();
@@ -275,6 +380,8 @@ final class C6000CoreCode implements AutoCloseable {
             }
             pointer = from.getInput(0);
         }
+        if (pointer != null && pointer.isInput() && pointer.isRegister() && pointer.getAddress().equals(dataPage))
+            return dataPageStart == null ? new Place(Kind.DATA_PAGE, (int) offset, null, null) : Place.global(dataPageStart + offset);
         var stack = program.getCompilerSpec().getStackPointer();
         boolean local = pointer != null && pointer.isRegister() && stack != null && pointer.getAddress().equals(stack.getAddress());
         return local ? Place.local(offset, high) : new Place(Kind.FIELD, (int) offset, high.getFunction().getEntryPoint(), pointer);

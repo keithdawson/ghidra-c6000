@@ -104,18 +104,26 @@ It matches the calls of TI DSPLink:
 | DSP start | `PROC_start` | program entry point |
 | Buffer to the DSP | `CHNL_issue` on channel *n* | `SIO_reclaim` or `SIO_get` on input stream `/dio_dsplink`*n* |
 | Buffer to the ARM | `CHNL_reclaim` on channel *n* | `SIO_issue` or `SIO_put` on output stream `/dio_dsplink`*n* |
+| Message to the DSP | `MSGQ_put` to queue *name* | `MSGQ_get` from queue *name* |
+| Message to the ARM | `MSGQ_get` from queue *name* | `MSGQ_put` to queue *name* |
+
+A queue's name comes from the `MSGQ_open` call that creates it and the `MSGQ_locate` call
+that looks it up; the variable that call fills ties the `MSGQ_get` and `MSGQ_put` calls to
+the name. Codec Engine's `Comm_create`, `Comm_locate`, `Comm_put` and `Comm_get` count as
+the same calls. If the two message calls of a queue are not both found, the link joins the
+calls that look it up and create it.
 
 **C6000 → Go to Other Core** in the Listing and Decompiler context menus jumps across.
 If several places match, the panel lists them. A link is *Certain* when both ends name
-the channel, and *Likely* when it rests on an assumption: that `PROC_start` runs this DSP
-program, or that streams kept at the same structure offset are the same stream. Calls that
-could not be matched are counted under the table.
+the channel or queue, and *Likely* when it rests on an assumption: that `PROC_start` runs this DSP
+program, or that streams or queues kept at the same structure offset are the same one. Calls
+that could not be matched are counted under the table.
 
-Selecting a channel link lists the code that fills and reads its buffer, the filling core
+Selecting a channel or queue link lists the code that fills and reads its buffer, the filling core
 first. *Go to Other Core* works from that code too. The search starts from the variable
 that holds the buffer pointer (the `ChannelIOInfo` passed on the ARM, the `SIO` argument on
-the DSP), follows copies of it through global variables, and follows the buffer three calls
-deep. Structure fields are followed within one function only. *Passes it to* marks a
+the DSP, the message for a queue), follows copies of it through global variables, and follows the buffer three calls
+deep. If a function was given the buffer and only passes it on, its callers are searched too. Structure fields are followed within one function only. *Passes it to* marks a
 function that could not be followed. A buffer that serves several channels has its code
 listed for each. Code that finds the buffer some other way, such as through a structure
 filled elsewhere, is missed.
@@ -125,8 +133,9 @@ the `LINKCFG_MemEntry` table in the ARM program, or else from the DM6446 data ma
 the DSP program uses the `dm6446` language. ARM Linux code uses virtual addresses instead.
 
 Limits: the DSPLink and SIO functions need names, so name them first in a stripped
-program. The search does not cover other DSPLink services (`MSGQ`, `NOTIFY`, `POOL`),
-Codec Engine, direct `INTGEN` interrupts or memory that both cores use. Links live in the
+program. A queue whose name is built at run time cannot be matched, which includes the
+queue of each codec instance in Codec Engine, and neither can a reply sent to the queue a message names. The
+search does not cover other DSPLink services (`NOTIFY`, `POOL`, `RingIO`), direct `INTGEN` interrupts or memory that both cores use. Links live in the
 panel, not in the program: no reference is added, and a new search is needed after
 reopening.
 
