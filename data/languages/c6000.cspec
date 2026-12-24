@@ -71,6 +71,8 @@
         <register name="A13"/><register name="A14"/><register name="A15"/>
         <register name="B10"/><register name="B11"/><register name="B12"/>
         <register name="B13"/><register name="B14"/><register name="B15"/>
+        <!-- Addressing is linear at every call and return (SPRUI04 8.4). -->
+        <register name="AMR"/>
       </unaffected>
     </prototype>
   </default_proto>

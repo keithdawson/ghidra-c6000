@@ -23,6 +23,11 @@
   whole iterations one after another (SPRUFE8B chapter 7); others keep their old p-code.
   Import existing programs again to use this.
 
+* `C6000 Linear Addressing` assumes `AMR` is 0 where a function starts, as TI's calling
+  convention requires, and the compiler specification keeps it across calls (SPRUI04 8.4).
+  C no longer shows circular-addressing arithmetic for accesses through `A4`-`A7` and
+  `B4`-`B7`. Functions that access `AMR` themselves are left alone.
+
 ### Fixed
 
 * `BDEC` and `BPOS` now run their delay slots before they branch, so a loop closed by one

@@ -189,7 +189,11 @@ established by this model.
 through BK0/BK1, including bytewise wrapping of nonaligned transfers. Stores capture
 their source before a base update. Packet timing involving AMR writes is not generally
 modeled. The exact compiler refuses unsupported control-register effects and buffered
-missed-stall conditions.
+missed-stall conditions. `C6000 Linear Addressing` assumes `AMR` is 0, linear addressing,
+where a function starts, and calls keep it, as TI's calling convention requires (SPRUI04
+8.4). It skips functions that access `AMR` with `MVC` and entries that already have a value.
+Assembly helpers that rely on a caller's circular mode without naming `AMR` therefore look
+linear: set `AMR` at their entry with **Set Register Values**, or turn the analyzer off.
 
 **The time-stamp counter is not modeled.** `TSCL` writes and `TSCL`/`TSCH` reads lift
 to `c6000_tsc_start`, `c6000_tscl_read` and `c6000_tsch_read`; the stock emulator needs a

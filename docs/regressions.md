@@ -144,6 +144,12 @@ stay as they are. Import it raw at 0x1000, auto-analyse it, then run
 the loops must give the buffer's registers, the C must hold the loops without buffer
 commands, and a second analysis must change nothing (SPRUFE8B chapter 7).
 
+`tests/fixtures/linear-addressing.py IMAGE CASES.tsv [be]` writes functions that step
+through `A4`: a plain one, one that reads `AMR`, one after a call and one whose `AMR` the
+script sets. Import it raw at 0x1000, auto-analyse it, then run
+`C6000LinearAddressingTest.java CASES.tsv`: only the first and third may decompile as plain
+additions, and a second analysis must keep the chosen value (SPRUI04 8.4).
+
 `tests/fixtures/dm6446-profile.py IMAGE` reads the DM6446 `INTGEN` register. Import it
 raw at 0x1000 as `C6000:LE:32:dm6446`, auto-analyse it, then run
 `C6000Dm6446ProfileTest.java`: the device's blocks and register names must exist and the
