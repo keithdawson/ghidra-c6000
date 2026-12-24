@@ -106,7 +106,7 @@ functions can instead use an explicitly enabled
 
 ### Native delay windows
 
-`C6000DelaySlots` proves finite `B` /`BNOP` windows, including IRP/NRP
+`C6000DelaySlots` proves finite `B`/`BNOP`/`BDEC`/`BPOS` windows, including IRP/NRP
 forms. It accounts for execute cycles, implied BNOP cycles, multicycle NOP/ADDKPC,
 protected loads and crossed compact headers. The physical byte count is stored in
 `c_flow_delay`; `tools/gen_flow_delay.py` generates the constant `delayslot(n)` choices
@@ -132,7 +132,9 @@ on every path and that window is laid, and an analysis override whose condition 
 holds is removed. When issue #52's release takes the return's window, the jump gets its edge back.
 Predicated register jumps and returns get their whole window too (issue #70); a return's
 cut window that no continued jump supports any more is released if the whole window is
-not proven. BDEC/BPOS retain conservative native treatment. Exact scheduling handles its own
+not proven. `BDEC`/`BPOS` test their predicate and signed counter, and `BDEC` counts down,
+before the slots run. Without a window they keep the plain form, which the exact scheduler
+reads. Exact scheduling handles its own
 supported branch phases.
 
 CALLP supplies five implied idle cycles. Its parallel companions execute before the

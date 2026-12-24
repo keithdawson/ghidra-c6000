@@ -300,6 +300,7 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 		Set<Varnode> reads = new LinkedHashSet<>();
 		if (transfer(ins)) {
 			add(reads, ins.getRegister(0));
+			if (counter(ins)) add(reads, ins.getRegister(1));
 			var predicate = PREDICATE.matcher(ins.getMnemonicString());
 			if (predicate.find()) add(reads, program.getRegister(predicate.group(2)));
 			return reads;
@@ -313,10 +314,19 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 		return reads;
 	}
 
-	/** A branch writes nothing its peers read; CALLP's link is written after them (SPRUFE8B 4.2.4). */
+	/** BDEC and BPOS test a counter, their second operand; BDEC also writes it (SPRUFE8B 3.12). */
+	private static boolean counter(Instruction ins) {
+		String name = C6000CallAnalyzer.baseName(ins);
+		return name.startsWith("BDEC.") || name.startsWith("BPOS.");
+	}
+
+	/** A branch other than BDEC writes nothing its peers read; CALLP's link is written after them (SPRUFE8B 4.2.4). */
 	private static Set<Varnode> writes(Instruction ins) {
 		Set<Varnode> writes = new LinkedHashSet<>();
-		if (transfer(ins)) return writes;
+		if (transfer(ins)) {
+			if (C6000CallAnalyzer.baseName(ins).startsWith("BDEC.")) add(writes, ins.getRegister(1));
+			return writes;
+		}
 		for (PcodeOp op : C6000PacketStagingAnalyzer.hardwarePcode(ins))
 			if (architectural(op.getOutput())) writes.add(op.getOutput());
 		return writes;

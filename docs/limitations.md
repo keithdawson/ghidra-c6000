@@ -101,7 +101,7 @@ falls into.
 
 | Model | Supported behavior | Boundary |
 |---|---|---|
-| Default instruction p-code | Instruction effects and proved native B/BNOP/CALLP delay windows. | Parallel instructions are lifted individually; ordinary writeback latency is not scheduled. A member that reads what an earlier member of its packet writes is warned (`C6000 Same-Packet Hazards`, issue #71). |
+| Default instruction p-code | Instruction effects and proved native B/BNOP/BDEC/BPOS/CALLP delay windows. | Parallel instructions are lifted individually; ordinary writeback latency is not scheduled. A member that reads what an earlier member of its packet writes is warned (`C6000 Same-Packet Hazards`, issue #71). |
 | [Exact packet schedules](pipeline-schedules.md) | Supported parallel reads, pending branches and register/memory/status phases through E10; normal software loops. | Reviewed drained entry and incoming E1 hazards; only unchanged recorded contracts activate automatically. Unsupported or stale contracts are refused. |
 | [Loop replay](software-loop-conformance.md) | Buffer issue order, masks, loop counters and supported drain/restart behavior. | Does not execute instruction p-code, retire writes or enter interrupt handlers. |
 | Closed-call schedules | Pending effects through explicitly proved caller/callee boundaries; normal decompiler injection for complete reviewed callers. | Sequential leaf calls and pinned ownership/entry assumptions; explicit activation only. |
@@ -113,7 +113,9 @@ register an earlier member writes, the write is held until the last such reader 
 whole A or B register, or one register pair, per writer and commits at most two results
 after one member. A
 same-packet read it cannot stage, such as one of a control register, keeps its
-`C6000 Same-Packet Hazards` warning.
+`C6000 Same-Packet Hazards` warning. A predicated load beside another write of its register,
+as in `[A1] LDW *A8,A4 || MVK 7,A4`, is not staged correctly and has no warning: the C can
+show the default where the load ran, or the old value where it did not.
 
 A result that lands cycles after its instruction issues is written at once by native
 lifting. For a load (four delay slots) and a 16-bit multiply (one), where a later instruction
@@ -234,7 +236,8 @@ it the nest is warned instead of latched (`nested-window` case `fnmid`). A stret
 latched is not planned again: a function made in it after analysis, though the analyzer runs
 again on it, leaves the stretch latched as it was.
 
-Native delay recovery remains conservative for nested transfers and BDEC/BPOS.
+Native delay recovery remains conservative for nested transfers, and for BDEC/BPOS with one
+in their window: those transfer before their delay slots.
 Native lifting cannot place a
 branch issued in another branch's delay window, which lands after it, or a predicated
 call whose return address in B3 is at or before it, which needs both that return and

@@ -3704,7 +3704,11 @@ public class C6000CallAnalyzer extends AbstractAnalyzer {
 			// Native delay carriers include their followers' results; those have
 			// their own physical instruction and issue time in this walk.
 			// By the prototype: the slot depth is 0 for some windows that hold compact slots or a header.
-			if (insn.getPrototype().hasDelaySlots()) return writes;
+			if (insn.getPrototype().hasDelaySlots()) {
+				// BDEC itself writes its counter in E1.
+				if (baseName(insn).startsWith("BDEC.")) writes.add(insn.getRegister(1));
+				return writes;
+			}
 			Register load = loadDestination(insn);
 			for (Object result : C6000PacketStagingAnalyzer.hardware(insn).getResultObjects()) if (result instanceof Register r && (load == null || !overlaps(r, load))) writes.add(r);
 			if (load != null) { Register base = updatingBase(insn);if (base != null && !writes.contains(base)) writes.add(base); }

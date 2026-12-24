@@ -167,6 +167,10 @@
 
 ### Added
 
+* `BDEC` and `BPOS` run their delay slots before they branch, so a loop closed by one keeps
+  the last five cycles of its body in C (SPRUFE8B 3.12, 4.2.6). One with another transfer in
+  its window still branches at once.
+
 * TI COFF files (target id 0x0099) now select the matching little- or big-endian
   `default` language on import (SPRAAO8).
 * `C6000 COFF Functions` starts a function at each external code symbol of a TI COFF

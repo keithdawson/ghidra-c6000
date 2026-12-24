@@ -141,6 +141,20 @@ raw at 0x1000 as `C6000:LE:32:dm6446`, auto-analyse it, then run
 `C6000Dm6446ProfileTest.java`: the device's blocks and register names must exist and the
 decompiled read must name `SYSTEM_INTGEN`.
 
+`tests/fixtures/counter-branch-window.py IMAGE CASES.tsv [be]` writes `BDEC` and `BPOS`
+with full delay slots: taken, not taken, a false predicate, a parallel counter reader and
+a loop that adds in its slots. Import it raw at 0x1000, auto-analyse it, then run
+`C6000CounterBranchWindowTest.java CASES.tsv` beside `C6000ParallelInputsTest.java`: the
+slots must run on both paths, and the loop must decompile as a `do`/`while` that adds
+(SPRUFE8B 3.12, 4.2.6).
+
+`tests/fixtures/parallel-inputs.py IMAGE CASES.tsv [be]` writes packets whose instructions
+overwrite each other's inputs: swaps, pairs, predicates, updated base registers, loads over
+a default value, compact slots and a packet across a fetch boundary. Import it raw at
+0x1000, auto-analyse it, then run `C6000ParallelInputsTest.java CASES.tsv`: the listing's
+p-code must give the simultaneous-read results, and the swap must decompile as
+`param_2 - param_1` (SPRUFE8B 3.5, 4.2).
+
 `tests/fixtures/upgrade-v1.py IMAGE [be]` copies a packed program of the same ELF saved
 with the version 1 languages (`tests/fixtures/data/`). Import it with Ghidra's GZF loader
 and run `C6000ElfCompactTest.java upgraded`: the big-endian program must migrate to
