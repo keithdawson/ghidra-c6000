@@ -12,6 +12,9 @@ ARM: main() fills one word of the buffer itself, fill() another, and drain() rea
 
 Queues: the ARM sends to "request" and "nobody" and receives from "reply". The DSP keeps its two queues at offsets
 from the data page register, receives through the wrapper get_message(), and replies through a far-call stub.
+more() keeps stream 3 and queue "control" in globals across other library calls. The ARM reaches both through
+one-line helpers: open_queue(name, queue) and send_to(message pointer, queue) end in a jump to the library, and issue_on(channel) passes its
+channel on.
 other_queue() receives from a queue it was given, so its name is unknown. It also looks up "idle", which the DSP
 creates and never reads.
 """
@@ -29,17 +32,19 @@ GOT, GOT_SIZE = 0x9400, 0x10
 NAMES, DATA_PAGE, DSP_SIZE = 0x1800, 0x1A00, 0xB00
 
 DSP_AT = {"_c_int00": 0x1000, "create": 0x1040, "execute": 0x10C0, "direct": 0x1200, "double": 0x1300,
-          "connect": 0x1600, "get_message": 0x1680, "serve": 0x16C0}
+          "connect": 0x1600, "get_message": 0x1680, "serve": 0x16C0, "more": 0x1500}
 DSP_AT |= {name: 0x1400 + 0x20 * i for i, name in enumerate(
     ("_SIO_create", "_SIO_issue", "_SIO_reclaim", "_SIO_put",
      "_MSGQ_open", "_MSGQ_locate", "_MSGQ_get", "$Tramp$L$PI$$_MSGQ_put"))}
 ARM_AT = {"arm_main": 0x8000, "PROC_start": 0x8100, "CHNL_issue": 0x8110, "CHNL_reclaim": 0x8120,
           "setup": 0x8140, "fill": 0x8160, "drain": 0x8180,
           "MSGQ_open": 0x81A0, "MSGQ_locate": 0x81B0, "MSGQ_put": 0x81C0, "MSGQ_get": 0x81D0,
-          "arm_connect": 0x8200, "arm_send": 0x8280, "arm_receive": 0x82E0, "other_queue": 0x8340}
+          "arm_connect": 0x8200, "arm_send": 0x8280, "arm_receive": 0x82E0, "other_queue": 0x8340,
+          "open_queue": 0x8370, "send_to": 0x8378, "issue_on": 0x8388, "arm_more": 0x83A0}
 IO_REQUEST, BUFFER = 0x9100, 0x9110           # ChannelIOInfo, and the variable that keeps its buffer
 REQUEST_QUEUE, NOBODY_QUEUE, REPLY_QUEUE, MESSAGE, REPLY = range(0x9140, 0x9154, 4)
-QUEUE_NAMES = {"request": 0x9160, "reply": 0x9170, "nobody": 0x9180, "idle": 0x9190}
+QUEUE_NAMES = {"request": 0x9160, "reply": 0x9170, "nobody": 0x9180, "idle": 0x9190, "control": 0x91A0}
+CONTROL_QUEUE = 0x9158
 
 
 def call(name):
@@ -84,6 +89,12 @@ DSP_CODE = {
                               mvk(NAMES + 0x70, A + 4), *data_page(8, B + 4), mvk(0, A + 6), call("_MSGQ_locate"),
                               mvk(NAMES + 0x80, A + 4), *data_page(12, B + 4), mvk(0, A + 6), call("_MSGQ_open")]
                + leave(B + 11),
+    "more": KEEP_RETURN + [addk(-16, B + 15, B + 15), mvk(NAMES + 0xA0, A + 4), *mode(0), call("_SIO_create"),
+                           memory(STW, B + 14, A + 4, offset=4),
+                           mvk(NAMES + 0x90, A + 4), *data_page(0, B + 4), mvk(0, A + 6), call("_MSGQ_open"),
+                           memory(LDW, B + 14, A + 4, offset=4), addk(8, B + 15, B + 4), NOP5, call("_SIO_reclaim"),
+                           memory(LDW, B + 14, A + 4, offset=0), addk(8, B + 15, B + 4), mvk(-1, A + 6), NOP5,
+                           call("_MSGQ_get"), addk(8, B + 15, B + 15), addk(8, B + 15, B + 15)] + leave(B + 11),
     "get_message": KEEP_RETURN + [mv(A + 4, B + 4), memory(LDW, B + 14, A + 4, offset=1), mvk(-1, A + 6), NOP5,
                                   call("_MSGQ_get")] + leave(B + 11),
     "serve": KEEP_RETURN + [addk(-16, B + 15, B + 15), mv(B + 15, A + 4), addk(8, A + 4, A + 4), call("get_message"),
@@ -96,6 +107,10 @@ DSP_CODE = {
 
 def arm_bl(name):
     return lambda at: 0xEB000000 | (ARM_AT[name] - at - 8) >> 2 & 0xFFFFFF
+
+
+def arm_b(name):
+    return lambda at: arm_bl(name)(at) & ~0x01000000
 
 
 def ldr(register, pool):                                       # LDR register,[pc,#pool]
@@ -150,6 +165,12 @@ ARM_CODE = {
                            ("=", 3, REPLY), load(3), 0xE5930018, POP]),                                       # LDR r0,[r3,#24]
     "other_queue": pooled([PUSH, 0xE3E01000, ("=", 2, REPLY), arm_bl("MSGQ_get"),
                            ("=", 0, QUEUE_NAMES["idle"]), ("=", 1, 0x9154), 0xE3A02000, arm_bl("MSGQ_locate"), POP]),
+    "open_queue": [0xE3A02000, arm_b("MSGQ_locate")],                              # MOV r2,#0; B MSGQ_locate
+    "send_to": [0xE1A02000, 0xE1A00001, 0xE5921000, arm_b("MSGQ_put")],            # MOV r2,r0; MOV r0,r1; LDR r1,[r2]
+    "issue_on": pooled([0xE1A01000, 0xE3A00000, ("=", 2, IO_REQUEST), arm_b("CHNL_issue")]),  # MOV r1,r0; MOV r0,#0
+    "arm_more": pooled([PUSH, ("=", 0, QUEUE_NAMES["control"]), ("=", 1, CONTROL_QUEUE), arm_bl("open_queue"),
+                        ("=", 0, MESSAGE), ("=", 1, CONTROL_QUEUE), load(1), arm_bl("send_to"),
+                        0xE3A00003, arm_bl("issue_on"), POP]),                     # MOV r0,#3
     "drain": [ldr(3, 0x8190), 0xE5933000, 0xE5930008, BX_LR, IO_REQUEST],          # LDR r0,[r3,#8]
 }
 # name, ARM physical, DSP virtual, ARM virtual, size, shared
@@ -176,6 +197,8 @@ def build(big):
     dsp[NAMES - DSP + 0x60:NAMES - DSP + 0x60 + 7] = b"request"
     dsp[NAMES - DSP + 0x70:NAMES - DSP + 0x70 + 5] = b"reply"
     dsp[NAMES - DSP + 0x80:NAMES - DSP + 0x80 + 4] = b"idle"
+    dsp[NAMES - DSP + 0x90:NAMES - DSP + 0x90 + 7] = b"control"
+    dsp[NAMES - DSP + 0xA0:NAMES - DSP + 0xA0 + 13] = b"/dio_dsplink3"
     arm = bytearray(CODE_SIZE)
     struct.pack_into(order + "I", arm, POOL - ARM, IO_REQUEST)
     for name, at in ARM_AT.items():

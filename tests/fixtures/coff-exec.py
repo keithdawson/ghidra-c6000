@@ -7,6 +7,8 @@
   80000020 _add:     B.S2 B3
   80000024           ADD.L1 A4,A6,A4      (delay slot)
   80000028           NOP 4
+
+The linker's own bounds of the section, .text and etext, are symbols too and must not name functions.
 """
 
 from pathlib import Path
@@ -33,7 +35,7 @@ def build(be):
     for offset, word in TEXT.items():
         struct.pack_into(e + "I", text, offset, word)
     raw = 22 + 28 + 48
-    symbols = [(b"_c_int00", BASE), (b"_add", BASE + 0x20)]
+    symbols = [(b".text", BASE), (b"_c_int00", BASE), (b"_add", BASE + 0x20), (b"etext", BASE + 0x2C)]
     header = struct.pack(e + "HHIIIHHH", 0xC2, 1, 0, raw + SIZE, len(symbols), 28,
                          F_RELFLG | F_EXEC | (F_BIG if be else F_LITTLE), 0x99)
     optional = struct.pack(e + "HHIIIIII", 0x108, 0, SIZE, 0, 0, BASE, BASE, 0)

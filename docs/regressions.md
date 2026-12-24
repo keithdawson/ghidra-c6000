@@ -134,7 +134,7 @@ C must subtract the old pointer from the loaded word (SPRUFE8B 4.2).
 an ARM program that pass buffers and messages through DSPLink. Import the DSP image at `0x1000`, then run
 `C6000CoreLinksTest.java ARM.bin SYMBOLS.tsv`, which builds the ARM program in memory. It
 checks each link and its direction, the code that fills and reads each buffer, that empty-buffer swaps are not links, an unmatched
-channel, an unmatched and an unnamed queue, the address map and that neither program changes. The GUI check uses the same files.
+channel, an unmatched and an unnamed queue, a queue and a channel reached through helper functions that end in a jump to the library, the address map and that neither program changes. The GUI check uses the same files.
 
 `tests/fixtures/counter-branch-window.py IMAGE CASES.tsv [be]` writes `BDEC` and `BPOS`
 with full delay slots: taken, not taken, a false predicate, a parallel counter reader and
@@ -806,7 +806,8 @@ predicate is rewritten in the window (`padwritten`), T has too few NOP cycles
 not taken (`padleak`, whose return also keeps its whole window), or a call under the
 jump's predicate preempts it (`padcall`) (SPRUFE8B 3.5, 4.2.6, B and NOP). It also keeps
 its target when the return's shortened window cannot be proven, here because a function
-starts inside it (`padentry`, a copy of `padret`). `prepare` gives `padcode`'s jump an
+starts inside it (`padentry`, a copy of `padret`). `padhead` is `padret` with its fetch
+packet's header in the return's window; a second pass must change nothing. `prepare` gives `padcode`'s jump an
 analysis override, which must be removed with its edge restored, and `padshort`'s jump a
 user override, which must stand. A continued jump's return must hold the cut window: in
 `padenter` (1300) five jumps enter that window, issue #52 releases it on Ghidra 12.2, and

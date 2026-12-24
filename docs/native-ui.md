@@ -109,7 +109,8 @@ It matches the calls of TI DSPLink:
 
 A queue's name comes from the `MSGQ_open` call that creates it and the `MSGQ_locate` call
 that looks it up; the variable that call fills ties the `MSGQ_get` and `MSGQ_put` calls to
-the name. Codec Engine's `Comm_create`, `Comm_locate`, `Comm_put` and `Comm_get` count as
+the name. If a helper function passes a queue, name, stream or channel number on, its callers are
+checked, up to two levels. Codec Engine's `Comm_create`, `Comm_locate`, `Comm_put` and `Comm_get` count as
 the same calls. If the two message calls of a queue are not both found, the link joins the
 calls that look it up and create it.
 
@@ -117,7 +118,7 @@ calls that look it up and create it.
 If several places match, the panel lists them. A link is *Certain* when both ends name
 the channel or queue, and *Likely* when it rests on an assumption: that `PROC_start` runs this DSP
 program, or that streams or queues kept at the same structure offset are the same one. Calls
-that could not be matched are counted under the table.
+that could not be matched are listed under the table with their addresses.
 
 Selecting a channel or queue link lists the code that fills and reads its buffer, the filling core
 first. *Go to Other Core* works from that code too. The search starts from the variable

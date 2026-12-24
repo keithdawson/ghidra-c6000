@@ -66,7 +66,7 @@ public final class C6000CoreLinks {
 
             monitor.setMessage("Reading DSP stream calls");
             var dspCalls = dspCode.calls(Set.of("SIO_create", "SIO_issue", "SIO_reclaim", "SIO_put", "SIO_get"), monitor);
-            var ends = channels(armCode, armCalls, dspCode, dspCalls, links, notes);
+            var ends = channels(armCode, armCalls, dspCode, dspCalls, links, notes, monitor);
 
             monitor.setMessage("Reading message queue calls");
             var armQueues = new Queues(armCode, "ARM", notes, monitor);
@@ -125,17 +125,18 @@ public final class C6000CoreLinks {
 
     private record Ends(Map<Address, Call> arm, Map<Address, Call> dsp) {}
 
-    private static Ends channels(C6000CoreCode arm, List<Call> armCalls, C6000CoreCode dsp, List<Call> dspCalls, List<Link> links, List<String> notes) {
+    private static Ends channels(C6000CoreCode arm, List<Call> armCalls, C6000CoreCode dsp, List<Call> dspCalls, List<Link> links,
+            List<String> notes, TaskMonitor monitor) throws CancelledException {
         var byHandle = new HashMap<Place, Set<Stream>>();
         var byCreate = new HashMap<Address, Stream>();
         var streams = new TreeMap<Integer, Set<Stream>>();
-        int unknownStreams = 0;
+        var unknownStreams = new ArrayList<Call>();
         for (Call call : dspCalls) {
             if (!call.name().equals("SIO_create")) continue;
             var channel = channelName(dsp, call.argument(0));
             if (channel.isEmpty()) continue; // a stream on some other device
             Long mode = dsp.constant(call.argument(1));
-            if (mode == null || mode != DSP_INPUT && mode != DSP_OUTPUT) { unknownStreams++; continue; }
+            if (mode == null || mode != DSP_INPUT && mode != DSP_OUTPUT) { unknownStreams.add(call); continue; }
             var stream = new Stream(channel.getAsInt(), mode.intValue());
             byCreate.put(call.at(), stream);
             streams.computeIfAbsent(stream.channel, k -> new HashSet<>()).add(stream);
@@ -147,29 +148,35 @@ public final class C6000CoreLinks {
             boolean receives = call.name().equals("SIO_reclaim") || call.name().equals("SIO_get");
             boolean sends = call.name().equals("SIO_issue") || call.name().equals("SIO_put");
             if (!receives && !sends) continue;
-            var direct = createdBy(call.argument(0), byCreate);
-            Place place = direct == null ? loadedFrom(dsp, call.argument(0)) : null;
-            var candidates = direct != null ? Set.of(direct) : byHandle.getOrDefault(place, Set.of());
-            if (candidates.size() != 1) { unknownStreams++; continue; }
-            var stream = candidates.iterator().next();
-            // Issue on an input stream hands over an empty buffer; reclaim on an output stream takes one back.
-            if (receives != (stream.mode == DSP_INPUT)) continue;
-            boolean certain = direct != null || place.kind() == Kind.GLOBAL || place.kind() == Kind.DATA_PAGE;
-            dspEnds.computeIfAbsent(stream.channel, k -> new ArrayList<>()).add(new DspEnd(call, stream, certain));
+            var ends = new HashMap<Stream, Boolean>();
+            for (var given : dsp.given(Collections.singletonList(call.argument(0)), monitor)) {
+                var direct = createdBy(given.get(0), byCreate);
+                Place place = direct == null ? loadedFrom(dsp, given.get(0)) : null;
+                var candidates = direct != null ? Set.of(direct) : byHandle.getOrDefault(place, Set.of());
+                if (candidates.size() == 1)
+                    ends.merge(candidates.iterator().next(), direct != null || place.kind() == Kind.GLOBAL || place.kind() == Kind.DATA_PAGE, Boolean::logicalOr);
+            }
+            if (ends.isEmpty()) unknownStreams.add(call);
+            ends.forEach((stream, certain) -> {
+                // Issue on an input stream hands over an empty buffer; reclaim on an output stream takes one back.
+                if (receives == (stream.mode == DSP_INPUT)) dspEnds.computeIfAbsent(stream.channel, k -> new ArrayList<>()).add(new DspEnd(call, stream, certain));
+            });
         }
-        if (unknownStreams > 0) notes.add(plural(unknownStreams, "DSP stream call") + " could not be tied to a channel.");
+        if (!unknownStreams.isEmpty()) notes.add(untied(unknownStreams, "DSP stream call", "channel"));
 
         var found = new Ends(new HashMap<>(), new HashMap<>());
-        int unknownChannels = 0;
+        var unknownChannels = new ArrayList<Call>();
         var unmatched = new TreeSet<Integer>();
         for (Call call : armCalls) {
             if (call.name().equals("PROC_start")) continue;
-            Long number = arm.constant(call.argument(1));
-            if (number == null) { unknownChannels++; continue; }
-            int channel = number.intValue();
-            var ends = dspEnds.get(channel);
-            if (ends == null) { unmatched.add(channel); continue; }
-            for (DspEnd end : ends) {
+            var channels = new TreeSet<Integer>();
+            for (var given : arm.given(Collections.singletonList(call.argument(1)), monitor)) {
+                Long number = arm.constant(given.get(0));
+                if (number != null) channels.add(number.intValue());
+            }
+            if (channels.isEmpty()) unknownChannels.add(call);
+            for (int channel : channels) if (!dspEnds.containsKey(channel)) unmatched.add(channel);
+            for (int channel : channels) for (DspEnd end : dspEnds.getOrDefault(channel, List.of())) {
                 boolean toDsp = end.stream.mode == DSP_INPUT;
                 if (toDsp != call.name().equals("CHNL_issue")) continue;
                 found.arm.put(call.at(), call);found.dsp.put(end.call.at(), end.call);
@@ -179,12 +186,18 @@ public final class C6000CoreLinks {
                         : "Same channel number; the DSP stream is matched by the structure field that holds it"));
             }
         }
-        if (unknownChannels > 0) notes.add(plural(unknownChannels, "ARM channel call") + " could not be tied to a channel number.");
+        if (!unknownChannels.isEmpty()) notes.add(untied(unknownChannels, "ARM channel call", "channel number"));
         for (int channel : unmatched) notes.add("ARM code uses channel " + channel + ", but no DSP stream call was found for it.");
         return found;
     }
 
     private record DspEnd(Call call, Stream stream, boolean certain) {}
+
+    private static String untied(List<Call> calls, String what, String to) {
+        return plural(calls.size(), what) + " could not be tied to a " + to + ": "
+            + calls.stream().limit(MAX_LISTED).map(c -> c.name() + " at " + c.at() + " in " + c.caller().getName()).collect(Collectors.joining(", "))
+            + (calls.size() > MAX_LISTED ? " and others." : ".");
+    }
 
     private static String plural(int count, String noun) { return count + " " + noun + (count == 1 ? "" : "s"); }
 
@@ -211,27 +224,31 @@ public final class C6000CoreLinks {
             for (Call call : calls) {
                 boolean opens = OPEN.contains(call.name());
                 if (!opens && !LOCATE.contains(call.name())) continue;
-                String name = code.text(call.argument(0));
-                Varnode queue = call.argument(1);
-                if (name == null) continue;
-                (opens ? this.opens : locates).computeIfAbsent(name, k -> new ArrayList<>()).add(call);
-                if (queue == null) continue;
-                Place place = code.place(queue, queue.getHigh().getHighFunction()).anyBase();
-                (opens ? opened : located).computeIfAbsent(place, k -> new HashSet<>()).add(name);
+                for (var given : code.given(Arrays.asList(call.argument(0), call.argument(1)), monitor)) {
+                    String name = code.text(given.get(0));
+                    if (name == null) continue;
+                    var named = (opens ? this.opens : locates).computeIfAbsent(name, k -> new ArrayList<>());
+                    if (!named.contains(call)) named.add(call);
+                    Varnode queue = given.get(1);
+                    if (queue == null) continue;
+                    Place place = code.place(queue, queue.getHigh().getHighFunction()).anyBase();
+                    (opens ? opened : located).computeIfAbsent(place, k -> new HashSet<>()).add(name);
+                }
             }
             var unknown = new ArrayList<Call>();
             for (Call call : calls) {
                 boolean sends = PUT.contains(call.name());
                 if (!sends && !GET.contains(call.name())) continue;
-                Place place = loadedFrom(code, call.argument(0));
-                var candidates = (sends ? located : opened).getOrDefault(place, Set.of());
-                if (candidates.size() != 1) { unknown.add(call); continue; }
-                (sends ? this.sends : receives).computeIfAbsent(candidates.iterator().next(), k -> new ArrayList<>())
-                    .add(new QueueEnd(call, place.kind() != Kind.FIELD));
+                var ends = new TreeMap<String, Boolean>();
+                for (var given : code.given(Collections.singletonList(call.argument(0)), monitor)) {
+                    Place place = loadedFrom(code, given.get(0));
+                    var candidates = (sends ? located : opened).getOrDefault(place, Set.of());
+                    if (candidates.size() == 1) ends.merge(candidates.iterator().next(), place.kind() != Kind.FIELD, Boolean::logicalOr);
+                }
+                if (ends.isEmpty()) unknown.add(call);
+                ends.forEach((name, certain) -> (sends ? this.sends : receives).computeIfAbsent(name, k -> new ArrayList<>()).add(new QueueEnd(call, certain)));
             }
-            if (!unknown.isEmpty()) notes.add(plural(unknown.size(), core + " message call") + " could not be tied to a queue name: "
-                + unknown.stream().limit(MAX_LISTED).map(c -> c.name() + " at " + c.at() + " in " + c.caller().getName()).collect(Collectors.joining(", "))
-                + (unknown.size() > MAX_LISTED ? " and others." : "."));
+            if (!unknown.isEmpty()) notes.add(untied(unknown, core + " message call", "queue name"));
         }
     }
 
@@ -316,6 +333,8 @@ public final class C6000CoreLinks {
                 PcodeOp use = uses.next();
                 switch (use.getOpcode()) {
                     case PcodeOp.COPY, PcodeOp.CAST -> pending.add(use.getOutput());
+                    // A global keeps its value across a call that might change it; its first store shows only here.
+                    case PcodeOp.INDIRECT -> { if (use.getInput(0) == value) pending.add(use.getOutput()); }
                     case PcodeOp.STORE -> { if (use.getInput(2) == value) places.add(code.place(use.getInput(1), high).anyBase()); }
                     default -> { }
                 }

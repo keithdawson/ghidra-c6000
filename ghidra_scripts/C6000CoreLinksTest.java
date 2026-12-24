@@ -54,7 +54,9 @@ public class C6000CoreLinksTest extends GhidraScript {
 				"Channel 2 TO_ARM CHNL_reclaim direct SIO_put CERTAIN",
 				"Queue request TO_DSP MSGQ_put get_message MSGQ_get CERTAIN",
 				"Queue reply TO_ARM MSGQ_get serve MSGQ_put CERTAIN",
-				"Queue idle TO_DSP MSGQ_locate connect MSGQ_open CERTAIN"))) && result.links().size() == 7,
+				"Queue idle TO_DSP MSGQ_locate connect MSGQ_open CERTAIN",
+				"Channel 3 TO_DSP CHNL_issue more SIO_reclaim CERTAIN",
+				"Queue control TO_DSP MSGQ_put more MSGQ_get CERTAIN"))) && result.links().size() == 9,
 				"links: " + result.links() + " notes: " + result.notes());
 			require(result.notes().equals(List.of(
 				"ARM code uses channel 5, but no DSP stream call was found for it.",

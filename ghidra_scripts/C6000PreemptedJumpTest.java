@@ -21,9 +21,9 @@ import ghidra.program.model.symbol.SourceType;
 
 public class C6000PreemptedJumpTest extends GhidraScript {
 	private static final long[] ENTRIES = { 0x1080L, 0x1000L, 0x10a0L, 0x1100L, 0x1140L,
-		0x1180L, 0x11c0L, 0x1200L, 0x1220L, 0x1280L, 0x1298L, 0x1300L, 0x1380L, 0x13c0L };
+		0x1180L, 0x11c0L, 0x1200L, 0x1220L, 0x1280L, 0x1298L, 0x12c0L, 0x1300L, 0x1380L, 0x13c0L };
 	private static final String[] NAMES = { "callee", "padret", "padtail", "padcode",
-		"padother", "padwritten", "padshort", "padleak", "padcall", "padentry", "padinside", "padenter", "padpre",
+		"padother", "padwritten", "padshort", "padleak", "padcall", "padentry", "padinside", "padhead", "padenter", "padpre",
 		"padfar" };
 	private int checks;
 
@@ -47,6 +47,12 @@ public class C6000PreemptedJumpTest extends GhidraScript {
 		// The fall-through return now owns the NOPs the jump targeted.
 		window(0x1024L, 3, FlowOverride.RETURN);
 		returns(0x1000L, "0x111", "0x333");
+		// padhead: the fetch header after the return is not an execute packet, and another pass changes nothing.
+		continues(0x12ccL, 0x12d0L, 0x12fcL);
+		returns(0x12c0L, "0x111", "0x333");
+		var again = C6000DelaySlots.recover(currentProgram, monitor, new MessageLog());
+		if (!again.isEmpty()) throw new AssertionError("a second pass laid windows again: " + again);
+		checks++;
 		// No fall-through: the window is decoded once the jump continues.
 		continues(0x10a0L, 0x10a4L, 0x10bcL);
 		window(0x10a8L, 3, FlowOverride.RETURN);

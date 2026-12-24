@@ -34,6 +34,7 @@ public class C6000CoffExecTest extends GhidraScript {
 		check("text block", ".text", String.valueOf(blockName(0x80000000L)));
 		function(0x80000000L, "_c_int00");
 		function(0x80000020L, "_add");
+		check("function at etext", "null", String.valueOf(getFunctionAt(toAddr(0x8000002cL))));
 		Instruction call = getInstructionAt(toAddr(0x80000000L));
 		check("call flow", "true", String.valueOf(call != null && call.getFlowType().isCall()));
 

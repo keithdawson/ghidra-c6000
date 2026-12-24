@@ -35,6 +35,11 @@
 
 ### Fixed
 
+* Analysis no longer runs forever on code where a return preempts a jump and a fetch header
+  lies in the return's delay slots, as in TI's `__fltlid` from compiler 7.4.24. The header
+  was counted as an execute packet, so each pass laid a different window (SPRUFE8B 3.10).
+* `C6000 COFF Functions` skips `.text` and `etext`, the linker's names for the bounds of
+  the section. The first function now keeps its own name.
 * `BDEC` and `BPOS` now run their delay slots before they branch, so a loop closed by one
   keeps the last five cycles of its body in C (SPRUFE8B 3.12, 4.2.6). Overlapping
   branches, as in software-pipelined one-cycle loops, are still not combined.

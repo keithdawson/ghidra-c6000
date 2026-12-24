@@ -307,7 +307,7 @@ public class C6000GuiIntegration implements GhidraLaunchable {
                 .allMatch(c -> Set.of("arm", "dsp").contains(String.valueOf(((JComboBox<?>)c).getSelectedItem()))), "core programs offered in the panel");
             check(action("Show C6000 Cross-Core Links").isEnabledForContext(context(arm, 0x8000)), "Panel action unavailable for an ARM program");
             swing(() -> button(root, "Find links").doClick());
-            waitFor(() -> table.getRowCount() == 7, "cross-core links");
+            waitFor(() -> table.getRowCount() == 9, "cross-core links");
             swing(() -> {
                 check(status.getText().contains("channel 5") && status.getText().contains("queue nobody"), "Unmatched handoffs not reported: " + status.getText());
                 while (!table.getValueAt(table.getSelectedRow(), 0).equals("Channel 0")) table.setRowSelectionInterval(table.getSelectedRow() + 1, table.getSelectedRow() + 1);

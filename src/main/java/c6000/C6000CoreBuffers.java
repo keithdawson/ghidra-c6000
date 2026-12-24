@@ -201,7 +201,7 @@ final class C6000CoreBuffers {
 
         /** False if nothing is known about what the function does with this parameter. */
         private boolean follow(Function function, int index, int depth) throws CancelledException {
-            if (function.isThunk()) function = function.getThunkedFunction(true);
+            function = code.forwarded(function);
             if (function.isExternal() || depth > MAX_CALL_DEPTH) return false;
             if (!entered.add(function.getEntryPoint() + " " + index)) return true;
             HighFunction high = code.decompile(function, monitor);

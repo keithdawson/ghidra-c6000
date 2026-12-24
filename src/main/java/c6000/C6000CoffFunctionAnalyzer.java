@@ -16,6 +16,7 @@
 package c6000;
 
 import java.io.IOException;
+import java.util.Set;
 
 import ghidra.app.services.AbstractAnalyzer;
 import ghidra.app.services.AnalysisPriority;
@@ -52,6 +53,9 @@ import ghidra.util.task.TaskMonitor;
  * Compiler and assembler labels have class C_LABEL and are left alone.
  */
 public class C6000CoffFunctionAnalyzer extends AbstractAnalyzer {
+	/** Names TI's linker gives the bounds of .text. They share an address with a real function or follow the last one. */
+	private static final Set<String> TEXT_BOUNDS = Set.of(".text", "___text__", "etext", "___etext__");
+
 	public C6000CoffFunctionAnalyzer() {
 		super("C6000 COFF Functions",
 			"Creates functions at external code symbols of TI COFF files",
@@ -91,7 +95,7 @@ public class C6000CoffFunctionAnalyzer extends AbstractAnalyzer {
 	private static void createFunction(Program program, AddressSetView set, CoffFileHeader header,
 			CoffSymbol symbol, FileBytes bytes) throws InvalidInputException {
 		int section = symbol.getSectionNumber();
-		if (symbol.getStorageClass() != CoffSymbolStorageClass.C_EXT || section < 1 ||
+		if (symbol.getStorageClass() != CoffSymbolStorageClass.C_EXT || TEXT_BOUNDS.contains(symbol.getName()) || section < 1 ||
 			section > header.getSections().size() ||
 			!header.getSections().get(section - 1).isExecutable()) {
 			return;

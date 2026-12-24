@@ -62,7 +62,7 @@ final class C6000CoreCode implements AutoCloseable {
         Map.entry("memmove", prototype(POINTER, POINTER, POINTER, INT)),
         Map.entry("memset", prototype(POINTER, POINTER, INT, INT)));
 
-    private static final int DECOMPILE_SECONDS = 60, MAX_SUM_DEPTH = 6, MAX_NAME = 64;
+    private static final int DECOMPILE_SECONDS = 60, MAX_SUM_DEPTH = 6, MAX_WRAPPERS = 2, MAX_NAME = 64;
 
     /** A call to a library function. */
     record Call(String name, Address at, Function caller, PcodeOp op) {
@@ -75,6 +75,7 @@ final class C6000CoreCode implements AutoCloseable {
     private final Map<Address, HighFunction> decompiled = new HashMap<>();
     /** Functions that did not decompile, so whatever they do is missing from the search. */
     final List<String> failures = new ArrayList<>();
+    private final Set<Address> wrappers = new HashSet<>();
     private final ProgramDB prototypes;
     /** Where the data page register is, or null if this processor has none. */
     private final Address dataPage;
@@ -96,6 +97,7 @@ final class C6000CoreCode implements AutoCloseable {
             if (LIBRARY.containsKey(name)) library.put(function.getEntryPoint(), name);
         }
         prototypes = prototypes();
+        keepForwardingThunks();
         try { decompiler = open(true); }
         catch (IllegalStateException failed) { prototypes.release(this);throw failed; }
     }
@@ -233,6 +235,39 @@ final class C6000CoreCode implements AutoCloseable {
         return holder;
     }
 
+    /**
+     * Ghidra also marks a small function that ends in a jump as a thunk, although it may set arguments first. Such a
+     * function is a caller of the library function, not another name for it.
+     */
+    private void keepForwardingThunks() {
+        int transaction = prototypes.startTransaction("Remove wrappers");
+        try {
+            for (Address entry : List.copyOf(library.keySet())) {
+                Function function = program.getFunctionManager().getFunctionAt(entry), prototype = prototypes.getFunctionManager().getFunctionAt(entry);
+                if (!function.isThunk() || !setsArgument(function, prototype)) continue;
+                wrappers.add(entry);
+                library.remove(entry);
+                prototypes.getFunctionManager().removeFunction(entry);
+            }
+        } finally { prototypes.endTransaction(transaction, true); }
+    }
+
+    private boolean setsArgument(Function thunk, Function prototype) {
+        for (Instruction instruction : program.getListing().getInstructions(thunk.getBody(), true))
+            for (PcodeOp op : instruction.getPcode()) {
+                Varnode out = op.getOutput();
+                if (out == null || !out.isRegister()) continue;
+                for (Parameter parameter : prototype.getParameters())
+                    for (Varnode storage : parameter.getVariableStorage().getVarnodes()) if (storage.intersects(out)) return true;
+            }
+        return false;
+    }
+
+    /** The function whose code this one runs: itself, unless it only forwards. */
+    Function forwarded(Function function) {
+        return function.isThunk() && !wrappers.contains(function.getEntryPoint()) ? function.getThunkedFunction(true) : function;
+    }
+
     private final class TypedDecompiler extends DecompInterface {
         @Override protected void initializeProcess() throws IOException, DecompileException {
             // openProgram has just made the standard callback; the decompiler process registers whichever is set here.
@@ -248,6 +283,23 @@ final class C6000CoreCode implements AutoCloseable {
         private TypedCallback(PcodeDataTypeManager types) {
             super(program, program.getLanguage(), program.getCompilerSpec(), types);
             this.types = types;
+        }
+        /** Compilers end a function with a jump to the function it calls last; shown as a call, it has its arguments. */
+        @Override public void getPcode(Address address, PatchEncoder encoder) {
+            Instruction jump = program.getListing().getInstructionAt(address);
+            if (jump == null || !jump.getFlowType().isUnConditional() || !jump.getFlowType().isJump() || jump.getFlowOverride() != FlowOverride.NONE ||
+                    jump.getFlows().length != 1 || !library.containsKey(jump.getFlows()[0])) {
+                super.getPcode(address, encoder);
+                return;
+            }
+            try {
+                jump.getPrototype().getPcodePacked(encoder, jump.getInstructionContext(), new InstructionPcodeOverride(jump) {
+                    @Override public FlowOverride getFlowOverride() { return FlowOverride.CALL_RETURN; }
+                });
+            } catch (IOException failed) {
+                encoder.clear();
+                super.getPcode(address, encoder);
+            }
         }
         @Override public void getMappedSymbols(Address address, Encoder encoder) throws IOException {
             Function known = address.isMemoryAddress() ? prototypes.getFunctionManager().getFunctionAt(address) : null;
@@ -355,6 +407,39 @@ final class C6000CoreCode implements AutoCloseable {
             return new Place(Kind.STACK, (int) offset, high.getFunction().getEntryPoint(), null);
         }
         Place anyBase() { return kind == Kind.FIELD ? new Place(kind, offset, null, null) : this; }
+    }
+
+    /**
+     * These values where they come from: when one is a parameter, the arguments each caller passes, together. Programs
+     * often wrap library calls, and the wrapper itself does not say which queue or channel it is for.
+     */
+    List<List<Varnode>> given(List<Varnode> values, TaskMonitor monitor) throws CancelledException { return given(values, 0, monitor); }
+
+    private List<List<Varnode>> given(List<Varnode> values, int depth, TaskMonitor monitor) throws CancelledException {
+        var parameters = new HashMap<Integer, Integer>();
+        HighFunction high = null;
+        for (int i = 0; i < values.size(); i++) {
+            Varnode value = source(values.get(i));
+            if (value == null || !value.isInput() || !(value.getHigh() instanceof HighParam parameter)) continue;
+            parameters.put(i, parameter.getSlot());
+            high = parameter.getHighFunction();
+        }
+        if (high == null) return List.of(values);
+        var found = new ArrayList<List<Varnode>>();
+        if (depth >= MAX_WRAPPERS) return found;
+        Address wrapper = high.getFunction().getEntryPoint();
+        for (Function caller : referrers(wrapper)) {
+            HighFunction outer = decompile(caller, monitor);
+            if (outer == null) continue;
+            for (var ops = outer.getPcodeOps(); ops.hasNext();) {
+                PcodeOp op = ops.next();
+                if (op.getOpcode() != PcodeOp.CALL || !op.getInput(0).getAddress().equals(wrapper)) continue;
+                var passed = new ArrayList<>(values);
+                for (var parameter : parameters.entrySet()) passed.set(parameter.getKey(), argument(op, parameter.getValue()));
+                if (!passed.contains(null)) found.addAll(given(passed, depth + 1, monitor));
+            }
+        }
+        return found;
     }
 
     /** The place this pointer points to. */
