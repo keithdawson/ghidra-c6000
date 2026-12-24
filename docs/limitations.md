@@ -102,7 +102,7 @@ falls into.
 
 | Model | Supported behavior | Boundary |
 |---|---|---|
-| Default instruction p-code | Instruction effects and proved native B/BNOP/CALLP delay windows. | Parallel instructions read the packet's prior register values, and code after a load or multiply reads the old value until the result lands, except as listed below. |
+| Default instruction p-code | Instruction effects and proved native B/BNOP/BDEC/BPOS/CALLP delay windows. | Parallel instructions read the packet's prior register values, and code after a load or multiply reads the old value until the result lands, except as listed below. |
 | [Exact packet schedules](pipeline-schedules.md) | Supported parallel reads, pending branches and register/memory/status phases through E10; normal software loops. | Reviewed drained entry and incoming E1 hazards; only unchanged recorded contracts activate automatically. Unsupported or stale contracts are refused. |
 | [Loop replay](software-loop-conformance.md) | Buffer issue order, masks, loop counters and supported drain/restart behavior. | Does not execute instruction p-code, retire writes or enter interrupt handlers. |
 | Closed-call schedules | Pending effects through explicitly proved caller/callee boundaries; normal decompiler injection for complete reviewed callers. | Sequential leaf calls and pinned ownership/entry assumptions; explicit activation only. |
@@ -135,9 +135,10 @@ An unpredicated load or multiply parallel with a single-cycle write of the same 
 then keeps only the single-cycle value. Programs analysed before these models were added
 keep their old p-code: import the file again to use them.
 
-Native delay recovery remains conservative for nested transfers, register-target
-predicated branches that are not calls, and BDEC/BPOS: those transfer before their delay
-slots, so a loop closed by one appears without the last five cycles of its body. Ghidra's stock instruction-step
+Native delay recovery remains conservative for nested transfers and register-target
+predicated branches that are not calls: those transfer before their delay slots. A loop
+that issues a new branch before the last one lands, such as a software-pipelined
+one-cycle loop, therefore appears without the end of its body. Ghidra's stock instruction-step
 emulator can fail on mixed-width delay windows; direct listing p-code execution and
 native decompilation have separate checks. A native window that a jump from outside
 enters decompiles correctly with an "overlaps instruction" warning, but Ghidra 12.2

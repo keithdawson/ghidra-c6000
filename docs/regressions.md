@@ -130,6 +130,13 @@ late read that must stay unmarked. Import it raw at 0x1000, auto-analyse it, the
 it: registers must match the cycle counts, a second analysis must change nothing, and the
 C must subtract the old pointer from the loaded word (SPRUFE8B 4.2).
 
+`tests/fixtures/counter-branch-window.py IMAGE CASES.tsv [be]` writes `BDEC` and `BPOS`
+with full delay slots: taken, not taken, a false predicate, a parallel counter reader and
+a loop that adds in its slots. Import it raw at 0x1000, auto-analyse it, then run
+`C6000CounterBranchWindowTest.java CASES.tsv` beside `C6000ParallelInputsTest.java`: the
+slots must run on both paths, and the loop must decompile as a `do`/`while` that adds
+(SPRUFE8B 3.12, 4.2.6).
+
 `tests/fixtures/dm6446-profile.py IMAGE` reads the DM6446 `INTGEN` register. Import it
 raw at 0x1000 as `C6000:LE:32:dm6446`, auto-analyse it, then run
 `C6000Dm6446ProfileTest.java`: the device's blocks and register names must exist and the

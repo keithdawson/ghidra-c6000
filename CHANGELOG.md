@@ -19,6 +19,9 @@
 
 ### Fixed
 
+* `BDEC` and `BPOS` now run their delay slots before they branch, so a loop closed by one
+  keeps the last five cycles of its body in C (SPRUFE8B 3.12, 4.2.6). Overlapping
+  branches, as in software-pipelined one-cycle loops, are still not combined.
 * `C6000 Result Timing` shows a load or multiply result only after the instructions that
   still use the register's old value, on straight paths within a function (SPRUFE8B 4.2).
   Default p-code wrote it at once, so C could use a value a few cycles too early. Results

@@ -21,7 +21,7 @@ import ghidra.util.task.TaskMonitor;
 
 /**
  * Prove finite native delay windows, then expose them to SLEIGH in bytes.
- * SPRUFE8B 3.5, 3.10.2.3, 4.2.6; B/BNOP/CALLP execution descriptions.
+ * SPRUFE8B 3.5, 3.10.2.3, 4.2.6; B/BNOP/BDEC/BPOS/CALLP execution descriptions.
  * This is control-flow scheduling, not a register-write latency model.
  */
 public final class C6000DelaySlots {
@@ -38,7 +38,7 @@ public final class C6000DelaySlots {
             List<SavedRef> references, boolean fallThroughOverridden, Address fallThrough) { }
     private record Window(Instruction branch, Address end, Function owner) { }
 
-    /** B/BNOP or CALLP; nested transfers and ownership conflicts are refused. */
+    /** B/BNOP, BDEC/BPOS or CALLP; nested transfers and ownership conflicts are refused. */
     public static List<Repair> recover(Program program, TaskMonitor monitor, MessageLog log)
             throws Exception {
         int transaction = program.startTransaction("Recover C6000 delay windows");
@@ -67,7 +67,8 @@ public final class C6000DelaySlots {
             String full = ins.getMnemonicString(), name = C6000CallAnalyzer.baseName(ins);
             if (full.startsWith("_")) continue;
             if (!(name.equals("B.S1") || name.equals("B.S2") || name.equals("BNOP.S1") ||
-                    name.equals("BNOP.S2") || name.equals("CALLP.S1") || name.equals("CALLP.S2"))) continue;
+                    name.equals("BNOP.S2") || name.equals("CALLP.S1") || name.equals("CALLP.S2") ||
+                    name.startsWith("BDEC.") || name.startsWith("BPOS."))) continue;
             var override = ins.getFlowOverride();
             // Issue #34: the SLEIGH captures a predicate and target before the
             // slots, so predicated and delayed-call displacement branches are

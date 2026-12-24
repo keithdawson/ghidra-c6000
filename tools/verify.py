@@ -129,6 +129,7 @@ CORE = [
     case("elf-compact", "ElfCompact", "C6000_ELF_COMPACT_OK", None, analysis=True),
     case("parallel-inputs", "ParallelInputs", "C6000_PARALLEL_INPUTS_OK", analysis=True),
     case("result-timing", "ResultTiming", "C6000_RESULT_TIMING_OK", analysis=True),
+    case("counter-branch-window", "CounterBranchWindow", "C6000_COUNTER_BRANCH_WINDOW_OK", analysis=True),
     case("coff-exec", "CoffExec", "C6000_COFF_EXEC_OK", None, analysis=True),
     case("coff-object", "CoffObject", "C6000_COFF_OBJECT_OK", None, analysis=True),
     case("dm6446-profile", "Dm6446Profile", "C6000_DM6446_PROFILE_OK", None, analysis=True),

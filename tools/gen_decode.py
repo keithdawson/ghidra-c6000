@@ -629,6 +629,15 @@ def main():
                         disp = disp.replace("AKPCDisp", "AKPCTgt", 1)
                         pat.append("AKPCTgt")
                     if mnem in {"BDEC", "BPOS"}:
+                        # SPRUFE8B 4.2.6: with a proven native window, decide and
+                        # count in E1, run the delay slots, then transfer. The
+                        # exact scheduler reads the plain form.
+                        delayed_pat = [term for term in pat] + ["c_flow_delay!=0", "CFlowDelay"]
+                        count = "Dst = Dst - zext(take); " if mnem == "BDEC" else ""
+                        w(":%s is %s { local take:1 = Cond & (Dst s>= 0); %sbuild CFlowDelay; if (take != 0) goto BdecTgt; }" %
+                          (disp, " & ".join(delayed_pat), count))
+                        n += 1
+                        pat.append("c_flow_delay=0")
                         if mnem == "BDEC":
                             sem = "if (Dst s< 0) goto <done>; Dst = Dst - 1; goto BdecTgt; <done>"
                         else:
