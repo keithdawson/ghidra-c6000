@@ -201,6 +201,13 @@ define context contextreg
   c_out_hold_if   = (61,61) noflow # keep whether the predicate held, for the landing
   c_out_land_pair = (62,62) noflow
   c_out_land_if   = (63,63) noflow # land only if it did
+  # A loop-buffer loop shown as an ordinary loop, set by C6000HardwareLoops where c_in_save
+  # is 3; the other c_in_* and c_out_* fields then do not apply.
+  c_loop_keep  = (26,26) noflow # the instruction itself runs in place
+  c_loop_act   = (27,29) noflow # what follows it; see the constructors
+  c_loop_dist  = (48,59) noflow # halfwords to the body's start or past the loop
+  c_loop_extra = (60,62) noflow # iterations SPLOOPD runs beyond ILC
+  c_loop_setup = (63,63) noflow # the SPMASKed instructions run here
 @if ENDIAN == "big"
 @include "c6000_compact_context.sinc"
 @endif
@@ -659,6 +666,7 @@ define pcodeop c6000_fp_status;
 @include "c6000_flow_delay.sinc"
 @include "c6000_semantics.sinc"
 define pcodeop c6000_pipeline;
+define pcodeop c6000_loop_setup;
 # The unreachable explicit build prevents SLEIGH from implicitly building the
 # operand BEFORE the userop. The native return hides the physical CFG; dynamic
 # injection supplies the exact scheduled CFG and its captured return target.
@@ -705,6 +713,47 @@ define pcodeop c6000_pipeline;
   { local old:8 = OutNowPair; build instruction; OutHeldPair = OutNowPair; OutNowPair = old; }
 :^instruction is c_schedule_entry=0 & c_out_land=0 & c_in_save=0 & c_out_hold=1 & c_out_hold_pair=1 & c_out_hold_if=1 & c_is16=0 & Cond & OutNowPair & OutHeldPair & instruction [ c_out_hold=0; ]
   { NEXT_RUNS = Cond; local old:8 = OutNowPair; build instruction; OutHeldPair = OutNowPair; OutNowPair = old; }
+# Loop-buffer loops as ordinary loops (SPRUFE8B chapter 7). C6000HardwareLoops sets these only
+# where it proved that both compute the same registers. The SPLOOP packet runs the SPMASKed
+# setup and settles the count, the SPKERNEL packet ends in the branch back, and a while loop
+# whose iterations overlap leaves part way through its body. Loop-buffer commands and
+# SPMASKed instructions do nothing in place: the unreachable build only stops SLEIGH from
+# building the operand by itself.
+LoopBack: at is c_loop_dist [ at = inst_start - c_loop_dist * 2; ] { export *:4 at; }
+LoopPast: at is c_loop_dist [ at = inst_start + c_loop_dist * 2; ] { export *:4 at; }
+LoopExtra: count is c_loop_extra [ count = c_loop_extra + 0; ] { export *[const]:4 count; }
+LoopSetup: is c_loop_setup=0 { }
+LoopSetup: is c_loop_setup=1 { c6000_loop_setup(); }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=0 & c_loop_keep=0 & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=1 & c_loop_keep=0 & LoopSetup & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { build LoopSetup; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=1 & c_loop_keep=1 & LoopSetup & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { build instruction; build LoopSetup; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=2 & c_loop_keep=0 & LoopSetup & LoopPast & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { build LoopSetup; if (ILC == 0) goto LoopPast; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=2 & c_loop_keep=1 & LoopSetup & LoopPast & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { build instruction; build LoopSetup; if (ILC == 0) goto LoopPast; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=3 & c_loop_keep=0 & LoopSetup & LoopExtra & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { build LoopSetup; ILC = ILC + LoopExtra; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=3 & c_loop_keep=1 & LoopSetup & LoopExtra & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { build instruction; build LoopSetup; ILC = ILC + LoopExtra; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=4 & c_loop_keep=0 & LoopBack & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { ILC = ILC - 1; if (ILC != 0) goto LoopBack; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=4 & c_loop_keep=1 & LoopBack & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { build instruction; ILC = ILC - 1; if (ILC != 0) goto LoopBack; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=5 & c_loop_keep=0 & InLateRuns & LoopBack & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { local again:1 = InLateRuns; if (again != 0) goto LoopBack; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=5 & c_loop_keep=1 & InLateRuns & LoopBack & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { build instruction; local again:1 = InLateRuns; if (again != 0) goto LoopBack; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=6 & c_loop_keep=0 & InLateRuns & LoopPast & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { local again:1 = InLateRuns; if (again == 0) goto LoopPast; goto inst_next; build instruction; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=6 & c_loop_keep=1 & InLateRuns & LoopPast & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { build instruction; local again:1 = InLateRuns; if (again == 0) goto LoopPast; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=7 & c_loop_keep=0 & LoopBack & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { goto LoopBack; build instruction; }
+:^instruction is c_schedule_entry=0 & c_in_save=3 & c_loop_act=7 & c_loop_keep=1 & LoopBack & instruction [ c_in_save=0; c_loop_act=0; c_loop_keep=0; ]
+  { build instruction; goto LoopBack; }
 with : c_schedule_entry=0 & c_out_land=0 & c_out_hold=0 & c_in_save=0 & c_in_late=0 & c_in_read=0 {
 # Figure F-8 pointer branches use op=110 (IRP) or 111 (NRP).
 # The op field overlaps the five-bit register field of Figure F-7; match

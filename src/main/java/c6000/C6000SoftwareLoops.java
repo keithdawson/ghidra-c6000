@@ -172,7 +172,7 @@ public final class C6000SoftwareLoops {
 		return out.length() == 0 ? "none" : out.toString();
 	}
 
-	private static Instruction findKernel(Listing listing, Instruction start) {
+	static Instruction findKernel(Listing listing, Instruction start) {
 		Instruction previous = start;
 		for (Instruction cursor = listing.getInstructionAfter(start.getMinAddress());
 				cursor != null && within(start, cursor) && adjacent(previous, cursor);

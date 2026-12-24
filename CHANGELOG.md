@@ -17,6 +17,12 @@
   registers and `INTGEN`. Other peripherals, such as EDMA3, have blocks but no register
   names yet. Select it by hand; COFF and ELF files do not identify the device.
 
+* `C6000 Hardware Loops` shows software-pipelined `SPLOOP`, `SPLOOPD` and `SPLOOPW` loops
+  as ordinary loops in C. Default p-code ran each body once and never repeated it. A loop
+  changes only where its overlapping iterations are proved to compute the same registers as
+  whole iterations one after another (SPRUFE8B chapter 7); others keep their old p-code.
+  Import existing programs again to use this.
+
 ### Fixed
 
 * `BDEC` and `BPOS` now run their delay slots before they branch, so a loop closed by one
@@ -25,7 +31,7 @@
 * `C6000 Result Timing` shows a load or multiply result only after the instructions that
   still use the register's old value, on straight paths within a function (SPRUFE8B 4.2).
   Default p-code wrote it at once, so C could use a value a few cycles too early. Results
-  still pending at a branch target, a join or in a loop keep landing at once.
+  still pending at a branch target, a join or the end of a loop body keep landing at once.
 * Instructions in one execute packet now read the general registers and predicates as
   they were before the packet, so a parallel swap or `SUB A1,1,A1 || [A1] B` decompiles
   correctly without an exact schedule (SPRUFE8B 3.5, 4.2). A predicated load parallel with

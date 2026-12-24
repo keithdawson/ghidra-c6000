@@ -137,6 +137,13 @@ a loop that adds in its slots. Import it raw at 0x1000, auto-analyse it, then ru
 slots must run on both paths, and the loop must decompile as a `do`/`while` that adds
 (SPRUFE8B 3.12, 4.2.6).
 
+`tests/fixtures/hardware-loops.py IMAGE CASES.tsv [be]` writes `SPLOOP`, `SPLOOPD` and
+`SPLOOPW` loops with overlapping iterations, one with SPMASKed setup, and two that must
+stay as they are. Import it raw at 0x1000, auto-analyse it, then run
+`C6000HardwareLoopsTest.java CASES.tsv` beside `C6000ParallelInputsTest.java`: stepping
+the loops must give the buffer's registers, the C must hold the loops without buffer
+commands, and a second analysis must change nothing (SPRUFE8B chapter 7).
+
 `tests/fixtures/dm6446-profile.py IMAGE` reads the DM6446 `INTGEN` register. Import it
 raw at 0x1000 as `C6000:LE:32:dm6446`, auto-analyse it, then run
 `C6000Dm6446ProfileTest.java`: the device's blocks and register names must exist and the

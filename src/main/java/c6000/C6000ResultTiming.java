@@ -5,6 +5,7 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,7 +36,8 @@ import ghidra.util.task.TaskMonitor;
  * is the last one that needs the old value, so nothing between the two can tell.
  *
  * <p>Both instructions must lie on one straight path that no other flow enters. A result
- * still pending at a branch's target, at a join or in a software loop keeps landing at once.
+ * still pending at a branch's target, at a join or at the end of a software loop's body
+ * keeps landing at once.
  */
 final class C6000ResultTiming {
 
@@ -64,6 +66,8 @@ final class C6000ResultTiming {
     private final Program program;
     private final Listing listing;
     private final C6000PacketInputs inputs;
+    /** Loop-buffer commands and SPMASKed setup: they do not run with the body around them. */
+    private Set<Address> still = Set.of();
 
     private C6000ResultTiming(Program program) {
         this.program = program;
@@ -89,18 +93,34 @@ final class C6000ResultTiming {
 
     private List<Delay> plan(AddressSetView set, TaskMonitor monitor) throws Exception {
         var delays = new ArrayList<Delay>();
+        still = new HashSet<>();
         boolean loop = false;
         for (Instruction producer : listing.getInstructions(set, true)) {
             monitor.checkCancelled();
             String name = C6000CallAnalyzer.baseName(producer);
-            if (name.startsWith("SPLOOP")) loop = true;
+            if (name.startsWith("SPLOOP")) loop = !loop(producer);
             else if (name.startsWith("SPKERNEL")) loop = false;
-            if (loop || C6000CallAnalyzer.resultDelay(producer) == 0 || producer.getFlowType().isCall() ||
+            if (loop || still.contains(producer.getAddress()) || C6000CallAnalyzer.resultDelay(producer) == 0 || producer.getFlowType().isCall() ||
                 UNCONFIRMED.contains(name.split("\\.")[0])) continue;
             Delay delay = plan(producer, delays);
             if (delay != null) delays.add(delay);
         }
         return delays;
+    }
+
+    /** Note what a software loop does not repeat; false if its parts cannot be told apart. */
+    private boolean loop(Instruction start) throws MemoryAccessException {
+        Instruction kernel = C6000SoftwareLoops.findKernel(listing, start);
+        if (kernel == null) return false;
+        try {
+            var source = C6000HardwareLoops.source(program, start, kernel);
+            still.addAll(source.once());
+            still.addAll(source.control());
+            return true;
+        }
+        catch (C6000HardwareLoops.Refused e) {
+            return false;
+        }
     }
 
     /** Whether two delays that overlap in time would share a hidden register. */
@@ -203,8 +223,10 @@ final class C6000ResultTiming {
         }
         path.add(new Slot(producer.getAddress(), inputs.effects(producer.getAddress()), 0));
         Instruction current = producer;
+        boolean kernel = false;
         while (path.size() < MAX_PATH && (end == null || current.getMaxAddress().compareTo(end) < 0)) {
             if (!C6000ExecutionPackets.parallelWithNext(program, current)) {
+                if (kernel) break;
                 cycle += span;
                 span = 1;
                 if (cycle > limit) break;
@@ -217,6 +239,8 @@ final class C6000ResultTiming {
             Effects effects = inputs.effects(at);
             if (effects == null) break;
             path.add(new Slot(at, effects, cycle));
+            // The rest of the SPKERNEL packet still belongs to the loop body.
+            kernel |= C6000CallAnalyzer.baseName(current).startsWith("SPKERNEL");
             span = Math.max(span, 1 + C6000CallAnalyzer.extraCycles(program, current));
             if (effects.flow()) {
                 // Without native slots the transfer leaves at once.
@@ -231,8 +255,7 @@ final class C6000ResultTiming {
     /** Loop buffers replay instructions, and IDLE waits for any number of cycles. */
     private static boolean barrier(Instruction instruction) {
         String name = C6000CallAnalyzer.baseName(instruction);
-        return name.startsWith("SPLOOP") || name.startsWith("SPKERNEL") || name.startsWith("SPMASK") ||
-            name.equals("IDLE");
+        return name.startsWith("SPLOOP") || name.equals("IDLE");
     }
 
     /** Whether flow other than the preceding instruction's reaches the address. */
@@ -276,7 +299,8 @@ final class C6000ResultTiming {
     }
 
     private boolean lands(Address at) {
-        return context(at, "c_in_late") == 0 && context(at, "c_in_read") == 0;
+        return !still.contains(at) && context(at, "c_in_late") == 0 && context(at, "c_in_read") == 0 &&
+            context(at, "c_in_save") != C6000HardwareLoops.MARKED;
     }
 
     /** Make the set's marks exactly those of the delays; returns an address that could not be re-decoded. */

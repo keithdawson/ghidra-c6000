@@ -122,9 +122,29 @@ written in between, `NEXT_RUNS` records whether it ran. These fields share bits 
 `c_in_late_*` and the register fields of `c_in_*`, so they apply only where `c_in_late` is 0.
 Repeating the analysis sets the marks afresh.
 
+A loop buffer starts an iteration every II cycles, before the last one ends, so its body in
+address order is not what runs (SPRUFE8B chapter 7). `C6000HardwareLoopAnalyzer` runs
+after result timing. For each loop `C6000HardwareLoops` takes the issue order from
+`C6000LoopBuffer` and records which writes each register read can see, in the buffer and in
+whole iterations run one after another. It compares them for every iteration count up to
+two more than overlap, along with the code that runs while the loop drains and the final
+registers. If all agree, `c_in_save=3` gives the other packet-input fields their `c_loop_*`
+meaning:
+
+* the last instruction of the `SPLOOP` packet runs the SPMASKed setup through the
+  `c6000_loop_setup` injection (`C6000LoopSetupPayload`). `SPLOOP` then skips the loop if
+  `ILC` is 0, and `SPLOOPD` adds the iterations it runs beyond `ILC`;
+* the last instruction of the `SPKERNEL` packet counts `ILC` down or tests the `SPLOOPW`
+  predicate, and branches back;
+* a `SPLOOPW` whose iterations overlap has already started the next one when it stops, so
+  an instruction after the first stage leaves the loop instead;
+* loop-buffer commands and SPMASKed instructions do nothing in place.
+
+Converted loops are left alone when analysis runs again.
+
 Functions that need every latency can instead use an explicitly enabled
 [exact packet schedule](pipeline-schedules.md), with a proved entry contract; result
-timing skips those.
+timing and hardware loops skip those.
 
 ### Native delay windows
 

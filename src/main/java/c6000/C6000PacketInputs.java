@@ -59,6 +59,11 @@ final class C6000PacketInputs {
     /** Predicate registers in creg order from 1, SPRUFE8B Table 3-9, as register words. */
     private static final List<Integer> CREG = List.of(32, 33, 34, 1, 2, 0);
 
+    /** Predicate encoding of a register word, or 0 if it cannot be one. */
+    static int creg(int word) {
+        return CREG.indexOf(word) + 1;
+    }
+
     private static final int MAX_CACHED = 1 << 16;
 
     /** Register words are numbered A0-A31, B0-B31. */
@@ -109,7 +114,7 @@ final class C6000PacketInputs {
     static List<Object> results(Instruction instruction) {
         var results = new ArrayList<Object>(List.of(instruction.getResultObjects()));
         // A native delay carrier also lists its followers' results.
-        if (instruction.getDelaySlotDepth() != 0) return results;
+        if (instruction.getDelaySlotDepth() != 0 || C6000HardwareLoops.marked(instruction)) return results;
         Program program = instruction.getProgram();
         boolean lands = field(instruction, "c_out_land") != 0;
         int mode = lands ? field(instruction, "c_out_land_pair") + WORD : field(instruction, "c_in_read");
@@ -149,7 +154,7 @@ final class C6000PacketInputs {
     }
 
     /** A context field of the instruction; unset bits are zero. */
-    private static int field(Instruction instruction, String name) {
+    static int field(Instruction instruction, String name) {
         BigInteger value = instruction.getValue(instruction.getProgram().getRegister(name), false);
         return value == null ? 0 : value.intValue();
     }
@@ -391,12 +396,23 @@ final class C6000PacketInputs {
 
     /** What the plain instruction at this address reads and writes, or null if it does not decode. */
     Effects effects(Address at) throws Exception {
-        var context = new ProcessorContextImpl(program.getLanguage());
         var physical = C6000PacketContext.physicalDecodeFields(program, at);
         int length = C6000ExecutionPackets.instructionLengthAt(program, at);
         int code = length == 2 ? C6000PacketContext.halfword(program, at) : program.getMemory().getInt(at);
         List<Object> key = List.of(code, physical);
         if (decoded.containsKey(key)) return decoded.get(key);
+        Instruction plain = plain(at);
+        Effects effects = plain == null ? null : effects(plain);
+        if (decoded.size() >= MAX_CACHED) decoded.clear();
+        decoded.put(key, effects);
+        return effects;
+    }
+
+    /** The instruction at the address without any mark, or null if it does not decode. */
+    Instruction plain(Address at) throws Exception {
+        var context = new ProcessorContextImpl(program.getLanguage());
+        var physical = C6000PacketContext.physicalDecodeFields(program, at);
+        int length = C6000ExecutionPackets.instructionLengthAt(program, at);
         for (var field : physical.entrySet()) {
             context.setRegisterValue(new RegisterValue(program.getRegister(field.getKey()),
                 BigInteger.valueOf(field.getValue())));
@@ -404,20 +420,17 @@ final class C6000PacketInputs {
         // The compact followers and delay slots of a branch have their own effects.
         context.setRegisterValue(new RegisterValue(program.getRegister("c_flow_delay"), BigInteger.ZERO));
         context.setRegisterValue(new RegisterValue(program.getRegister("c_branch_terminal"), BigInteger.ONE));
-        Effects effects = null;
         try {
             var memory = new DumbMemBufferImpl(program.getMemory(), at);
             var prototype = program.getLanguage().parse(memory, context, false);
             if (prototype.getLength() == length) {
-                effects = effects(new PseudoInstruction(program, at, prototype, memory, context));
+                return new PseudoInstruction(program, at, prototype, memory, context);
             }
         }
         catch (UnknownInstructionException e) {
             // Undecodable: it has no lifted effects either.
         }
-        if (decoded.size() >= MAX_CACHED) decoded.clear();
-        decoded.put(key, effects);
-        return effects;
+        return null;
     }
 
     private Effects effects(Instruction instruction) {
@@ -475,6 +488,11 @@ final class C6000PacketInputs {
             int word = word(offset);
             if (word >= 0 && (except == null || !except.get(word))) into.set(word);
         }
+    }
+
+    /** Number of a general register, A0-A31 then B0-B31. */
+    int word(Register register) {
+        return word(register.getOffset());
     }
 
     /** Register word at a register-space offset, or -1. Big-endian pairs store the odd word first. */

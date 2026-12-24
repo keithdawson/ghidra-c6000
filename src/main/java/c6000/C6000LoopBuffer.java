@@ -744,7 +744,7 @@ public final class C6000LoopBuffer {
 		return value == null ? 0 : (int) value.getUnsignedValue();
 	}
 
-	private static int unitBit(String mnemonic) {
+	static int unitBit(String mnemonic) {
 		int dot = mnemonic.indexOf('.');
 		if (dot < 0 || dot + 2 >= mnemonic.length()) return 0;
 		int side = mnemonic.charAt(dot + 2) - '1';

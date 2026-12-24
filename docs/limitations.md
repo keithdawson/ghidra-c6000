@@ -121,8 +121,9 @@ Default p-code still shows a parallel result too early when:
 the register's old value (SPRUFE8B 4.2). It covers functions, along one straight path from
 the load or multiply. The result still shows at once, so code may use it too early, when:
 
-* it is still pending at a branch's target, at an address other flow reaches, or in a
-  software loop, as in loops that load the next iteration's value before branching back;
+* it is still pending at a branch's target, at an address other flow reaches, or at the end
+  of a software loop's body, as in loops that load the next iteration's value before
+  branching back;
 * it lands in the same cycle as another write of the register, or a double-precision
   operand or result spans the landing cycle;
 * a load parallel with a default value for its register keeps its result, but an
@@ -130,6 +131,26 @@ the load or multiply. The result still shows at once, so code may use it too ear
 * each instruction that could show it already shows another result or uses a prior value,
   or two results that need the hidden "did it run" flag overlap;
 * it comes from `SSHVL` or `SSHVR`, whose latency is not confirmed.
+
+`C6000 Hardware Loops` shows a loop-buffer loop inside a function as an ordinary loop only
+where it proves that both compute the same registers (SPRUFE8B chapter 7). Otherwise the
+C shows the body once and does not repeat it, when:
+
+* it is a nested loop that reloads the buffer (`SPKERNELR`, `SPMASKR` or a predicated
+  `SPLOOP` or `SPLOOPD`), or its body uses `ILC`, branches or idles;
+* an instruction uses a value that an overlapping iteration, or code after the loop,
+  replaces earlier or later than whole iterations in order would;
+* it is a `SPLOOPW` whose iterations overlap and the code before it does not visibly set
+  the predicate to a value that continues, because the buffer finishes the first iteration
+  even when its first test fails;
+* the instructions that would carry the loop's branches already show a prior value or a
+  delayed result.
+
+The proof covers registers, not memory. It assumes that loads and stores of different
+iterations, and the setup's, may be reordered as the buffer does, which a compiler does
+only after it has shown them independent. Hand-written code that relies on the overlap can
+differ. The masked setup runs through decompiler injection, so p-code emulation of such a
+loop stops at `c6000_loop_setup`.
 
 An unpredicated load or multiply parallel with a single-cycle write of the same register
 then keeps only the single-cycle value. Programs analysed before these models were added
