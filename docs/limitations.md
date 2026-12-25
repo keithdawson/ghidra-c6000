@@ -368,8 +368,6 @@ C shows the body once and does not repeat it, when:
 
 * it is a nested loop that reloads the buffer (`SPKERNELR`, `SPMASKR` or a predicated
   `SPLOOP` or `SPLOOPD`), or its body uses `ILC`, branches or idles;
-* its body has a predicated load in a fetch packet with protected loads, whose cycles are
-  not modelled;
 * an instruction uses a value that an overlapping iteration, or code after the loop,
   replaces earlier or later than whole iterations in order would;
 * it is a `SPLOOPW` whose iterations overlap and the code before it does not visibly set

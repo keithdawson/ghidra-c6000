@@ -348,6 +348,11 @@
 
 ### Fixed
 
+* A predicated load in a fetch packet with protected loads idles four cycles like an
+  unconditional one (SPRUFE8B 3.10.2.2 leaves this case open). `cl6x` 8.3.15 encodes
+  `[B0] LDW; NOP 4` this way even in a branch's delay slots, where the count must hold for a
+  false predicate too. Such loads were untimed: later reads were warned of or held as too early,
+  delay windows with one were refused, and loop-buffer loops with one were not shown as loops.
 * `C6000 Packet Staging` orders a load or 16-bit multiply that shares its execute packet with
   another write of its register, as in `[A1] LDW *A8,A4 || MVK 7,A4`: the late result wins, but
   only where its predicate held (SPRUFE8B 3.4, 3.6, 4.2.5). The C showed the default even where

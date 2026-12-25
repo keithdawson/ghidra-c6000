@@ -61,11 +61,14 @@ def main():
    data.extend(blob);rows.write(f'{entry:x}\t{name}\t{delay}\t{mask:x}\t{rint}\t2\n')
  # PROT applies even to a 32-bit load in a header-based packet. Its four
  # implicit NOPs fill the five delay cycles, so the guard must not execute.
- base=0x1000+len(data);blob=bytearray(0x100)
- for k,w in enumerate([B3,0x264|(4<<18)|(5<<23),stw(7)]):struct.pack_into(endian+'I',blob,k*4,w)
- struct.pack_into(endian+'I',blob,28,0xe0100000)
- data.extend(blob)
- with manifest.open('a') as rows:rows.write(f'{base:x}\tprotected_word_load\t4\t0\t0\t4\n')
+ # cl6x 8.3.15 encodes "[B0] LDW; NOP 4" in a branch's slots this way too, so a false
+ # predicate leaves the NOPs in place.
+ for name,guard in [('protected_word_load',0),('protected_predicated_load',1<<29)]:
+  base=0x1000+len(data);blob=bytearray(0x100)
+  for k,w in enumerate([B3,guard|0x264|(4<<18)|(5<<23),stw(7)]):struct.pack_into(endian+'I',blob,k*4,w)
+  struct.pack_into(endian+'I',blob,28,0xe0100000)
+  data.extend(blob)
+  with manifest.open('a') as rows:rows.write(f'{base:x}\t{name}\t4\t0\t0\t4\n')
  # A preceding NOP in the same EP contributes its full issue span.
  # These functions begin at the NOP; the tested branch is the next word.
  for count,mask,delay in [(5,3,8),(6,1,4)]:
