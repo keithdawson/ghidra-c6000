@@ -65,6 +65,8 @@ def compact(first, slot_a, slot_b):
 
 DATA_WORDS = {DATA: 0x11223344, DATA + 4: 0x55667788}
 LOAD_A1 = A1 | memory(LDW, A + 8, A + 4)
+LOAD_PAIR_A1 = A1 | memory(LDW, A + 8, A + 4, pair=1)       # LDDW *A8,A5:A4
+MPY_A1 = A1 | alu(0x19 << 7, A + 5, A + 6, A + 4)           # MPY.M1 A5,A6,A4; Figure E-1
 # [A0] MVK.S1 1,A5: Figure G-3, CC=00, ucst1 in bit 13, dst in bits 9-7. NOP: Figure H-6.
 MVK_A5_IF_A0 = 1 << 13 | 5 << 7 | 0x866 | 1 << 3
 NOP16 = 0x0C6E
@@ -97,6 +99,39 @@ CASES = [
      2, 8, "A1=0,A4=4,A8=2000", "A4=5", ""),
     ("load-over-prior", packet(LOAD_A1, addk(1, A + 4, A + 4)) + RETURN,
      2, 8, "A1=1,A4=4,A8=2000", "A4=11223344", ""),
+    ("load-alone", packet(memory(LDW, A + 8, A + 4), mvk(7, A + 4)) + RETURN,
+     2, 8, "A4=4,A8=2000", "A4=11223344", ""),
+    ("default-first", packet(mvk(7, A + 4), LOAD_A1) + RETURN,
+     2, 8, "A1=1,A4=4,A8=2000", "A4=11223344", ""),
+    # The next packet still reads the default, whether the load runs or not.
+    ("late-reader-load", packet(LOAD_A1, mvk(7, A + 4)) + [mv(A + 4, A + 9)] + RETURN,
+     3, 12, "A1=1,A4=4,A8=2000", "A4=11223344,A9=7", ""),
+    ("late-reader-default", packet(LOAD_A1, mvk(7, A + 4)) + [mv(A + 4, A + 9)] + RETURN,
+     3, 12, "A1=0,A4=4,A8=2000", "A4=7,A9=7", ""),
+    ("late-reader-alone", packet(memory(LDW, A + 8, A + 4), mvk(7, A + 4)) + [mv(A + 4, A + 9)] + RETURN,
+     3, 12, "A4=4,A8=2000", "A4=11223344,A9=7", ""),
+    ("late-exclusive-load", packet(LOAD_A1, mvk(7, A + 4, NOT_A1)) + [mv(A + 4, A + 9)] + RETURN,
+     3, 12, "A1=1,A4=4,A8=2000", "A4=11223344,A9=4", ""),
+    ("late-exclusive-default", packet(LOAD_A1, mvk(7, A + 4, NOT_A1)) + [mv(A + 4, A + 9)] + RETURN,
+     3, 12, "A1=0,A4=4,A8=2000", "A4=7,A9=7", ""),
+    ("pair-load", packet(LOAD_PAIR_A1, mvk(7, A + 4), addk(1, A + 5, A + 5)) + RETURN,
+     3, 12, "A1=1,A4=4,A5=5,A8=2000", "A4=11223344,A5=55667788", ""),
+    ("pair-default", packet(LOAD_PAIR_A1, mvk(7, A + 4), addk(1, A + 5, A + 5)) + RETURN,
+     3, 12, "A1=0,A4=4,A5=5,A8=2000", "A4=7,A5=6", ""),
+    ("pair-half", packet(LOAD_PAIR_A1, mvk(7, A + 5)) + RETURN,
+     2, 8, "A1=0,A4=4,A5=5,A8=2000", "A4=4,A5=7", ""),
+    # One load per register file: each keeps its own predicate.
+    ("two-files", packet(LOAD_A1, NOT_A1 | memory(LDW, B + 8, B + 4), mvk(7, A + 4), mvk(9, B + 4)) + RETURN,
+     4, 16, "A1=1,A4=4,B4=4,A8=2000,B8=2004", "A4=11223344,B4=9", ""),
+    # The load's predicate is what it was before the packet.
+    ("predicate-written", packet(addk(-1, A + 1, A + 1), LOAD_A1, mvk(7, A + 4)) + RETURN,
+     3, 12, "A1=1,A4=4,A8=2000", "A1=0,A4=11223344", ""),
+    ("predicate-set", packet(LOAD_A1, addk(1, A + 1, A + 1), mvk(7, A + 4)) + RETURN,
+     3, 12, "A1=0,A4=4,A8=2000", "A1=1,A4=7", ""),
+    ("product-over-default", packet(MPY_A1, mvk(7, A + 4)) + RETURN,
+     2, 8, "A1=1,A4=4,A5=3,A6=5", "A4=f", ""),
+    ("default-over-product", packet(MPY_A1, mvk(7, A + 4)) + RETURN,
+     2, 8, "A1=0,A4=4,A5=3,A6=5", "A4=7", ""),
     # Three writers of a rotation, and a packet that crosses a fetch-packet boundary.
     ("rotate", packet(mv(A + 5, A + 4), mv(A + 6, A + 5, "S"), mv(A + 4, B + 6)) + RETURN,
      3, 12, "A4=4,A5=5,A6=6", "A4=5,A5=6,B6=4", ""),
@@ -116,6 +151,8 @@ def build(be, cases=CASES):
         struct.pack_into(f"{'>' if be else '<'}{len(code)}I", image, at, *code)
         if be and name == "pair-store":            # the odd register is the high word
             words = "2020=55,2024=44"
+        if be and name == "pair-load":
+            registers = "A4=55667788,A5=11223344"
         given = ",".join(f"{a:x}={v:x}" for a, v in DATA_WORDS.items())
         rows.append([name, f"{BASE + at:x}", str(steps), f"{BASE + at + reached:x}",
                      inputs, given, registers, words or "-"])

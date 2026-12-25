@@ -290,6 +290,15 @@ staging; the call analyzer, the hazard analyzer, the low-half and jump-table ana
 and the exact-schedule compiler and its hashes use it, so staging never changes what they
 see.
 
+A load or 16-bit multiply can share its packet with another write of its register
+(`C6000SamePacketHazardAnalyzer.overwrites`). It is held past that write and committed
+after it, or after its last later reader. If it is predicated, it also notes in
+`C6000_RAN_A` or `C6000_RAN_B`, by the file of its result, whether it ran, and the other
+write becomes the held result where it did not. No context bit is left for these two marks,
+so they use combinations that mean nothing else: `c_cm2=0` with `c_cm2_reg=1`, and
+`c_defer=0` with `c_defer_pair=1`. Where `SPMASK` names one of the two instructions the
+loop buffer runs it once, before the loop's own, and the pair is left alone.
+
 ### Loop-buffer loops
 
 A loop buffer starts an iteration every II cycles, before the last one ends, so its body in

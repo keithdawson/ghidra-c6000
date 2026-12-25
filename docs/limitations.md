@@ -113,9 +113,11 @@ register an earlier member writes, the write is held until the last such reader 
 whole A or B register, or one register pair, per writer and commits at most two results
 after one member. A
 same-packet read it cannot stage, such as one of a control register, keeps its
-`C6000 Same-Packet Hazards` warning. A predicated load beside another write of its register,
-as in `[A1] LDW *A8,A4 || MVK 7,A4`, is not staged correctly and has no warning: the C can
-show the default where the load ran, or the old value where it did not.
+`C6000 Same-Packet Hazards` warning. A load or 16-bit multiply beside
+another write of its register, as in `[A1] LDW *A8,A4 || MVK 7,A4`, is held past that write
+and wins where it ran. If the other write is a branch's, covers more registers than the
+result, or is held itself, or two such predicated results go to one register file, they
+keep the packet's order and get the same warning.
 
 A result that lands cycles after its instruction issues is written at once by native
 lifting. For a load (four delay slots) and a 16-bit multiply (one), where a later instruction

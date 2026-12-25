@@ -107,6 +107,82 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 	record OldRead(Instruction reader, Instruction writer, Varnode register, int packet, int late, boolean straight, String why) {}
 
 	/**
+	 * A packet member, {@code over}, that writes a register an earlier member of its packet also
+	 * writes, but cycles later: {@code late} lands last and its result stands, where it ran at all
+	 * (SPRUFE8B 3.4, 3.6). Members in that order write the two results in the wrong order.
+	 * {@code exclusive} says that at most one of the two runs, so that their order does not matter.
+	 */
+	record Overwrite(Instruction late, Varnode result, Instruction over, Varnode register, int delay, boolean exclusive) {}
+
+	static List<Overwrite> overwrites(Program program, Function function, TaskMonitor monitor)
+			throws CancelledException, MemoryAccessException {
+		List<Overwrite> found = new ArrayList<>();
+		List<Instruction> packet = new ArrayList<>();
+		int masked = 0;
+		Instruction previous = null;
+		for (Instruction ins : program.getListing().getInstructions(function.getBody(), true)) {
+			monitor.checkCancelled();
+			if (C6000CallAnalyzer.baseName(ins).equals("CPKT")) continue;
+			if (previous == null || !C6000ExecutionPackets.parallelWithNext(program, previous) ||
+				!ins.getAddress().equals(next(program, previous))) {
+				packet.clear();
+				masked = masked(program, ins);
+			}
+			for (Instruction earlier : packet) {
+				int delay = lateness(earlier);
+				// The loop buffer repeats only the instructions SPMASK does not name: the others write
+				// once, before the loop's own.
+				if (delay <= 0 || masks(masked, earlier) != masks(masked, ins)) continue;
+				for (Varnode result : results(earlier)) for (Varnode written : writes(ins)) {
+					// A load's destination and its updated address register land apart.
+					int own = overlap(Set.of(written), results(ins)) == null ? 0 : lateness(ins);
+					if (own >= 0 && own < delay && overlap(Set.of(written), Set.of(result)) != null)
+						found.add(new Overwrite(earlier, result, ins, written, delay, exclusive(program, earlier, ins)));
+				}
+			}
+			packet.add(ins);
+			previous = ins;
+		}
+		return found;
+	}
+
+	/** The units the SPMASKs of the packet that starts at {@code first} name (SPRUFE8B chapter 7); 0 without one. */
+	private static int masked(Program program, Instruction first) throws MemoryAccessException {
+		int mask = 0;
+		for (Instruction at = first; at != null;) {
+			if (C6000CallAnalyzer.baseName(at).startsWith("SPMASK") && at.getScalar(0) != null)
+				mask |= (int) at.getScalar(0).getUnsignedValue();
+			Address next = C6000ExecutionPackets.parallelWithNext(program, at) ? next(program, at) : null;
+			at = next == null ? null : program.getListing().getInstructionAt(next);
+		}
+		return mask;
+	}
+
+	private static boolean masks(int mask, Instruction ins) {
+		return mask != 0 && (C6000LoopBuffer.unitBit(C6000PacketStagingAnalyzer.hardware(ins).getMnemonicString()) & mask) != 0;
+	}
+
+	/** Delay slots before the result of {@code ins} lands, -1 where that is not known (see {@link #floating}). */
+	private static int lateness(Instruction ins) {
+		if (transfer(ins)) return 0;
+		return floating(ins) ? -1 : C6000CallAnalyzer.exactResultDelay(C6000PacketStagingAnalyzer.hardware(ins));
+	}
+
+	/** What {@code ins} writes after its delay slots: a load's destination, or all that another instruction writes. */
+	private static Set<Varnode> results(Instruction ins) {
+		Register loaded = C6000CallAnalyzer.Walker.loadDestination(C6000PacketStagingAnalyzer.hardware(ins));
+		if (loaded == null) return writes(ins);
+		Set<Varnode> result = new LinkedHashSet<>();
+		add(result, loaded);
+		return result;
+	}
+
+	/** Whether {@code ins} runs under a predicate. */
+	static boolean predicated(Instruction ins) {
+		return PREDICATE.matcher(ins.getMnemonicString()).find();
+	}
+
+	/**
 	 * The same for a result that lands cycles after its instruction issues, a load's or a
 	 * multiply's (SPRUFE8B 3.4, Table 3-8; issues #16, #152): each later instruction that issues before
 	 * it lands and reads the register, or writes it and so must be overwritten by it, needs the
@@ -253,6 +329,15 @@ public final class C6000SamePacketHazardAnalyzer extends AbstractAnalyzer {
 			if (held || !seen.add(read.reader().getAddress())) continue;
 			Register register = program.getRegister(read.register().getAddress(), read.register().getSize());
 			found.add(new Hazard(read.reader(), read.writer(), register != null ? register.getName() : read.register().toString(), read.late(), read.straight(), read.why()));
+		}
+		for (Overwrite pair : overwrites(program, function, monitor)) {
+			boolean held = C6000PacketStagingAnalyzer.staged(program, pair.late(), pair.result());
+			// Opposite predicates leave one write, in either order, unless the late one is held past the other.
+			if (pair.exclusive() && !held || C6000PacketStagingAnalyzer.combined(program, pair) ||
+				!seen.add(pair.over().getAddress())) continue;
+			Register register = program.getRegister(pair.register().getAddress(), pair.register().getSize());
+			found.add(new Hazard(pair.over(), pair.late(), register != null ? register.getName() : pair.register().toString(), pair.delay(), false,
+				"its own write to it in that execute packet could not be ordered before that one"));
 		}
 		return found;
 	}

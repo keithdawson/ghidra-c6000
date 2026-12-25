@@ -348,6 +348,14 @@
 
 ### Fixed
 
+* `C6000 Packet Staging` orders a load or 16-bit multiply that shares its execute packet with
+  another write of its register, as in `[A1] LDW *A8,A4 || MVK 7,A4`: the late result wins, but
+  only where its predicate held (SPRUFE8B 3.4, 3.6, 4.2.5). The C showed the default even where
+  the load ran, or, with a later reader, the old value where it did not, and gave no warning.
+  What cannot be ordered now gets the `C6000 Same-Packet Hazards` warning. An `LDW` through a
+  copy of a register that holds -1, as in `_args_main`, drops its low address bits like one
+  through the register itself, so that such a function still decompiles.
+
 * `C6000 Jump Tables` recovers a switch whose index, guard or a clobber of the index is predicated
   on a copy of the flag of a branch that leaves before the dispatch can issue. Where the dispatch
   runs, that branch was not taken, so its flag was zero (or, under [!R], nonzero) when it was

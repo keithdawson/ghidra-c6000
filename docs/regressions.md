@@ -149,8 +149,8 @@ slots must run on both paths, and the loop must decompile as a `do`/`while` that
 (SPRUFE8B 3.12, 4.2.6).
 
 `tests/fixtures/parallel-inputs.py IMAGE CASES.tsv [be]` writes packets whose instructions
-overwrite each other's inputs: swaps, pairs, predicates, updated base registers, loads over
-a default value, compact slots and a packet across a fetch boundary. Import it raw at
+overwrite each other's inputs: swaps, pairs, predicates, updated base registers, loads and
+products over a default value, with and without a reader before they land, compact slots and a packet across a fetch boundary. Import it raw at
 0x1000, auto-analyse it, then run `C6000ParallelInputsTest.java CASES.tsv`: the listing's
 p-code must give the simultaneous-read results, and the swap must decompile as
 `param_2 - param_1` (SPRUFE8B 3.5, 4.2).

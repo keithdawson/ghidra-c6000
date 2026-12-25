@@ -6,7 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
+import java.util.Iterator;
 
 import ghidra.app.cmd.disassemble.DisassembleCommand;
 import ghidra.app.decompiler.DecompInterface;
@@ -14,11 +14,11 @@ import ghidra.app.emulator.EmulatorHelper;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.lang.RegisterValue;
+import ghidra.program.model.listing.Bookmark;
+import ghidra.program.model.listing.BookmarkType;
 import ghidra.program.model.listing.Function;
 
 public class C6000ParallelInputsTest extends GhidraScript {
-	/** docs/limitations.md: a predicated load beside another write of its register. */
-	private static final Set<String> KNOWN = Set.of("load-over-default", "default-reads-prior");
 	protected final List<String> failures = new ArrayList<>();
 
 	protected static long hex(String value) {
@@ -35,7 +35,7 @@ public class C6000ParallelInputsTest extends GhidraScript {
 			if (getFunctionAt(start) == null) createFunction(start, null);
 		}
 		analyzeChanges(currentProgram);
-		for (String row : rows) if (!KNOWN.contains(row.split("\t")[0])) check(row.split("\t"));
+		for (String row : rows) check(row.split("\t"));
 
 		// The whole point: a parallel swap must not decompile as two copies of one value.
 		Address swap = toAddr(hex(rows.get(0).split("\t")[1]));
@@ -47,6 +47,17 @@ public class C6000ParallelInputsTest extends GhidraScript {
 			String c = decompiler.decompileFunction(function, 30, monitor).getDecompiledFunction().getC();
 			if (!c.contains("return param_2 - param_1;")) failures.add("swap decompiled as " + c);
 			if (c.contains("PRIOR")) failures.add("internal register in " + c);
+			for (String row : rows) {
+				if (!row.startsWith("load-over-default\t")) continue;
+				Function load = getFunctionAt(toAddr(hex(row.split("\t")[1])));
+				c = decompiler.decompileFunction(load, 30, monitor).getDecompiledFunction().getC();
+				if (!c.contains("if (in_A1 == 0) {\n    uVar1 = 7;") || !c.contains("*in_A8") || c.contains("C6000_"))
+					failures.add("a load over a default decompiled as " + c);
+			}
+			for (Iterator<Bookmark> warnings = currentProgram.getBookmarkManager().getBookmarksIterator(BookmarkType.WARNING); warnings.hasNext();) {
+				Bookmark warning = warnings.next();
+				if (warning.getCategory().equals("C6000 Same-Packet Hazard")) failures.add(warning.getAddress() + ": " + warning.getComment());
+			}
 		}
 		finally {
 			decompiler.dispose();

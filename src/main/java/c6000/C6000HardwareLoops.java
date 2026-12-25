@@ -710,6 +710,8 @@ final class C6000HardwareLoops {
                 held.set(r, now.get(r));
                 now.set(r, old.get(r));
             }
+            // What this member writes waits where the predicated result already held did not run.
+            else if (pair != 0) held.set(first, chain(held.get(first).get(0), now.get(first)));
             for (String slot : List.of("c_cm1", "c_cm2")) {
                 int register = field(instruction, slot + "_reg");
                 if (field(instruction, slot) != 0) now.set(register, held.get(register));
