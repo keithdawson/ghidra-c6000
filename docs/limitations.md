@@ -166,6 +166,11 @@ read. Variables are written into new memory where the image has none at their ru
 into a block of their own split out of memory that is there but not initialised, and over
 zeros; memory that already holds other bytes is left as it is.
 
+The `dm6446` language names no VICP control registers, because TI publishes no list of them.
+It names the VICP's working memories at the address TI's codecs use, 1110 0000h. The DSP also
+sees them at 0010 0000h (SPRS283 Table 2-3); that range has no block, because plain numbers in
+it would read as addresses. Add a block there by hand for code that uses it.
+
 `C6000 Device Memory Map` gives the registers of the C674x and C64x+ megamodule (SPRUFK5A,
 SPRU871) a volatile block and their names. The C64x shares these languages without a
 megamodule, but has cache control registers of the same names (SPRU610). So in Auto the
