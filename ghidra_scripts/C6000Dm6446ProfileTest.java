@@ -32,13 +32,19 @@ public class C6000Dm6446ProfileTest extends GhidraScript {
 		symbol(0x01c40048L, "SYSTEM_VDD3P3V_PWDN");
 		symbol(0x01c41aa0L, "PSC_MDCTL40");
 		symbol(0x11114000L, "VICP_IMXCMDBUF");
+		symbol(0x01cdf900L, "VICP_BUFSW");
+		symbol(0x01cdfa40L, "VICP_INTC_AERR");
+		symbol(0x01cdfc10L, "VICP_CFG_WDATA");
+		symbol(0x01cdfd08L, "VICP_IMX_INTR_EN");
+		symbol(0x01cdff08L, "VICP_SEQ_BOOT");
+		require(getSymbolAt(toAddr(0x01cdfe00L)) == null, "a name at the VLCD's unconfirmed address");
 		require(getMemoryBlock(toAddr(0x00100000L)) == null, "a block at the VICP's local address");
 
 		DecompInterface decompiler = new DecompInterface();
 		try {
 			decompiler.openProgram(currentProgram);
 			String[] names = { "SYSTEM_INTGEN", "EDMA3CC_PARAM5_DST", "EDMA3CC_SHADOW1_IPR", "PSC_MDSTAT39",
-				"ASP_PCR", "VICP_CFG_SEQDATA" };
+				"ASP_PCR", "VICP_CFG_SEQDATA", "VICP_SEQ_CTRL" };
 			for (int k = 0; k < names.length; k++) {
 				Address entry = toAddr(0x1000L + 0x20 * k);
 				disassemble(entry);

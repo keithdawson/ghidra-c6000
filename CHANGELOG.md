@@ -345,7 +345,8 @@
   peripheral blocks, with names for the registers of the interrupt controller, cache,
   timers, PLLs, EDMA3 (with its PaRAM and shadow regions), PSC, system module and audio
   serial port (SPRS283, SPRUE14C, SPRUE23, SPRUE26, SPRUE29), and for the VICP's working
-  memories. UART, I2C, GPIO, USB, EMAC, video and memory-interface blocks have no register
+  memories and control registers, except its variable-length coder (names and offsets from
+  Code Composer Studio's device files, bases inferred from TI's encoder). UART, I2C, GPIO, USB, EMAC, video and memory-interface blocks have no register
   names yet. Select it by hand; COFF and ELF files do not identify the device.
 
 ### Fixed

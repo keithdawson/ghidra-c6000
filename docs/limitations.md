@@ -168,8 +168,13 @@ read. Variables are written into new memory where the image has none at their ru
 into a block of their own split out of memory that is there but not initialised, and over
 zeros; memory that already holds other bytes is left as it is.
 
-The `dm6446` language names no VICP control registers, because TI publishes no list of them.
-It names the VICP's working memories at the address TI's codecs use, 1110 0000h. The DSP also
+The `dm6446` language's VICP control registers have TI's names and offsets, from Code Composer
+Studio's device files, but those give no base addresses. The bases of the sequencer, the iMX and
+the common block (clocks, buffer switch, interrupts, DMA) are inferred from how TI's DM6446
+encoder uses them. The variable-length coder (VLCD) has no names: no code seen uses it. By
+elimination its registers may start at 01CD FE00h.
+
+The language names the VICP's working memories at the address TI's codecs use, 1110 0000h. The DSP also
 sees them at 0010 0000h (SPRS283 Table 2-3); that range has no block, because plain numbers in
 it would read as addresses. Add a block there by hand for code that uses it.
 

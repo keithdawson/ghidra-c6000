@@ -116,12 +116,30 @@ family("PSC", PSC + 0xA00, "MDCTL#", 41)
 words("ASP", 0x01E02000, "DRR DXR SPCR RCR XCR SRGR - - - PCR")  # SPRUE29 Table 17
 
 # VICP working memories, not registers: TI Framework Components, ires/vicp/_vicp.h, with the
-# DM6446 bases of VICP.xdt. TI publishes no list of the VICP's control registers.
+# DM6446 bases of VICP.xdt.
 for name, offset in (("IMGBUF", 0x00000), ("IMGBUF_A", 0x04000), ("IMGBUF_B", 0x06000),
                      ("IMXCOEFFBUF", 0x08000), ("SEQ_PMEM", 0x10000), ("VLCDDATA", 0x11000),
                      ("VLCDBUF", 0x12000), ("QIQBUF", 0x13000), ("IMXCMDBUF", 0x14000)):
     words("VICP", 0x11100000 + offset, name)
 words("VICP_CFG", 0x01CDF400, "SEQDATA")
+
+# VICP control registers. Names and offsets: TI Code Composer Studio, targetdb/Modules/cslr_imcop_001.xml,
+# cslr_imx_001.xml and cslr_seq_001.xml, titled "DaVinci". Those give no base addresses. The three
+# bases are inferred from TI's DM6446 encoder server (encodeCombo.x64P), whose use of them fits the
+# bit fields: the DSP writes SEQ_BOOT's 11-bit address, then clears ABORT and sets RUN in SEQ_CTRL,
+# and sets FREE and INTREN of the iMX; the sequencer program, whose word address W is byte
+# 01CD0000h + 2 * (W - 8000h), sets BUFSW's IBUF field, INTC_MSK, INTC_STAT and IMX_START, and
+# writes EDMA3 addresses to CFG_WADDR. The DM355 has these units elsewhere.
+# cslr_vlcd_001.xml lists a fourth unit, the VLCD, which no code seen uses, so its base is unknown.
+IMCOP = 0x01CDF800
+words("VICP", IMCOP, "CLKC")
+words("VICP", IMCOP + 0x100, "BUFSW")
+words("VICP_INTC", IMCOP + 0x200, "GEN CFG STAT MSK ARMCFG DSPCFG SDMACFG LDMACFG IMXCFG VLCDCFG "
+      "- - DBGC HWBPA BPST TMR AERR")
+words("VICP_LDMA", IMCOP + 0x300, "ADR CTRL")
+words("VICP_CFG", IMCOP + 0x400, "DMA RADDR WADDR RDATA WDATA")
+words("VICP_IMX", 0x01CDFD00, "EMU START INTR_EN BUSY CMDPTR ABORT")
+words("VICP_SEQ", 0x01CDFF00, "PID CTRL BOOT AREG BREG CREG PREG P2REG PCREG STATUS")
 
 # SPRS283 Tables 2-3 and 2-4; VICP as above. Peripherals are volatile. Table 2-3's local VICP
 # address, 0010 0000h..001F FFFFh, is left out: TI's codecs use the global one, and a block

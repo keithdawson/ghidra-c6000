@@ -1725,6 +1725,46 @@
     <symbol name="PSC_MDCTL39" address="0x01c41a9c" entry="false"/>
     <symbol name="PSC_MDCTL40" address="0x01c41aa0" entry="false"/>
     <symbol name="VICP_CFG_SEQDATA" address="0x01cdf400" entry="false"/>
+    <symbol name="VICP_CLKC" address="0x01cdf800" entry="false"/>
+    <symbol name="VICP_BUFSW" address="0x01cdf900" entry="false"/>
+    <symbol name="VICP_INTC_GEN" address="0x01cdfa00" entry="false"/>
+    <symbol name="VICP_INTC_CFG" address="0x01cdfa04" entry="false"/>
+    <symbol name="VICP_INTC_STAT" address="0x01cdfa08" entry="false"/>
+    <symbol name="VICP_INTC_MSK" address="0x01cdfa0c" entry="false"/>
+    <symbol name="VICP_INTC_ARMCFG" address="0x01cdfa10" entry="false"/>
+    <symbol name="VICP_INTC_DSPCFG" address="0x01cdfa14" entry="false"/>
+    <symbol name="VICP_INTC_SDMACFG" address="0x01cdfa18" entry="false"/>
+    <symbol name="VICP_INTC_LDMACFG" address="0x01cdfa1c" entry="false"/>
+    <symbol name="VICP_INTC_IMXCFG" address="0x01cdfa20" entry="false"/>
+    <symbol name="VICP_INTC_VLCDCFG" address="0x01cdfa24" entry="false"/>
+    <symbol name="VICP_INTC_DBGC" address="0x01cdfa30" entry="false"/>
+    <symbol name="VICP_INTC_HWBPA" address="0x01cdfa34" entry="false"/>
+    <symbol name="VICP_INTC_BPST" address="0x01cdfa38" entry="false"/>
+    <symbol name="VICP_INTC_TMR" address="0x01cdfa3c" entry="false"/>
+    <symbol name="VICP_INTC_AERR" address="0x01cdfa40" entry="false"/>
+    <symbol name="VICP_LDMA_ADR" address="0x01cdfb00" entry="false"/>
+    <symbol name="VICP_LDMA_CTRL" address="0x01cdfb04" entry="false"/>
+    <symbol name="VICP_CFG_DMA" address="0x01cdfc00" entry="false"/>
+    <symbol name="VICP_CFG_RADDR" address="0x01cdfc04" entry="false"/>
+    <symbol name="VICP_CFG_WADDR" address="0x01cdfc08" entry="false"/>
+    <symbol name="VICP_CFG_RDATA" address="0x01cdfc0c" entry="false"/>
+    <symbol name="VICP_CFG_WDATA" address="0x01cdfc10" entry="false"/>
+    <symbol name="VICP_IMX_EMU" address="0x01cdfd00" entry="false"/>
+    <symbol name="VICP_IMX_START" address="0x01cdfd04" entry="false"/>
+    <symbol name="VICP_IMX_INTR_EN" address="0x01cdfd08" entry="false"/>
+    <symbol name="VICP_IMX_BUSY" address="0x01cdfd0c" entry="false"/>
+    <symbol name="VICP_IMX_CMDPTR" address="0x01cdfd10" entry="false"/>
+    <symbol name="VICP_IMX_ABORT" address="0x01cdfd14" entry="false"/>
+    <symbol name="VICP_SEQ_PID" address="0x01cdff00" entry="false"/>
+    <symbol name="VICP_SEQ_CTRL" address="0x01cdff04" entry="false"/>
+    <symbol name="VICP_SEQ_BOOT" address="0x01cdff08" entry="false"/>
+    <symbol name="VICP_SEQ_AREG" address="0x01cdff0c" entry="false"/>
+    <symbol name="VICP_SEQ_BREG" address="0x01cdff10" entry="false"/>
+    <symbol name="VICP_SEQ_CREG" address="0x01cdff14" entry="false"/>
+    <symbol name="VICP_SEQ_PREG" address="0x01cdff18" entry="false"/>
+    <symbol name="VICP_SEQ_P2REG" address="0x01cdff1c" entry="false"/>
+    <symbol name="VICP_SEQ_PCREG" address="0x01cdff20" entry="false"/>
+    <symbol name="VICP_SEQ_STATUS" address="0x01cdff24" entry="false"/>
     <symbol name="ASP_DRR" address="0x01e02000" entry="false"/>
     <symbol name="ASP_DXR" address="0x01e02004" entry="false"/>
     <symbol name="ASP_SPCR" address="0x01e02008" entry="false"/>
