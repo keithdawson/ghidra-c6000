@@ -136,10 +136,11 @@ sections at address 0. Import it the same way, then run `C6000CoffObjectTest.jav
 relocated field must hold the value for the addresses Ghidra chose, a value that does not
 fit must be reported and leave its field alone, and `B14` must be the start of `.bss`.
 
-`tests/fixtures/dm6446-profile.py IMAGE` reads the DM6446 `INTGEN` register. Import it
+`tests/fixtures/dm6446-profile.py IMAGE` reads one register each of the DM6446 system
+module, EDMA3 PaRAM and shadow region, PSC, ASP and VICP configuration space. Import it
 raw at 0x1000 as `C6000:LE:32:dm6446`, auto-analyse it, then run
-`C6000Dm6446ProfileTest.java`: the device's blocks and register names must exist and the
-decompiled read must name `SYSTEM_INTGEN`.
+`C6000Dm6446ProfileTest.java`: the device's blocks and register names must exist and each
+decompiled read must name its register.
 
 `tests/fixtures/counter-branch-window.py IMAGE CASES.tsv [be]` writes `BDEC` and `BPOS`
 with full delay slots: taken, not taken, a false predicate, a parallel counter reader and
