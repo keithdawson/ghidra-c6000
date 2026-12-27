@@ -129,8 +129,11 @@ words("VICP_CFG", 0x01CDF400, "SEQDATA")
 # bit fields: the DSP writes SEQ_BOOT's 11-bit address, then clears ABORT and sets RUN in SEQ_CTRL,
 # and sets FREE and INTREN of the iMX; the sequencer program, whose word address W is byte
 # 01CD0000h + 2 * (W - 8000h), sets BUFSW's IBUF field, INTC_MSK, INTC_STAT and IMX_START, and
-# writes EDMA3 addresses to CFG_WADDR. The DM355 has these units elsewhere.
-# cslr_vlcd_001.xml lists a fourth unit, the VLCD, which no code seen uses, so its base is unknown.
+# writes EDMA3 addresses to CFG_WADDR. The encoder server of TI's DM6446 codecs 2.00.00.22 also
+# sets CLKC's IMXCLK and VLCDCLK fields to 2, enable when operating, and its SQRCLK bit. The DM355
+# has these units elsewhere.
+# cslr_vlcd_001.xml lists a fourth unit, the VLCD. No code seen reaches its registers: both servers
+# use the VICP for motion estimation alone. So its base is unknown.
 IMCOP = 0x01CDF800
 words("VICP", IMCOP, "CLKC")
 words("VICP", IMCOP + 0x100, "BUFSW")
