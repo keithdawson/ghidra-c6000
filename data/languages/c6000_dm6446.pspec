@@ -1755,6 +1755,76 @@
     <symbol name="VICP_IMX_BUSY" address="0x01cdfd0c" entry="false"/>
     <symbol name="VICP_IMX_CMDPTR" address="0x01cdfd10" entry="false"/>
     <symbol name="VICP_IMX_ABORT" address="0x01cdfd14" entry="false"/>
+    <symbol name="VICP_VLCD_START" address="0x01cdfe00" entry="false"/>
+    <symbol name="VICP_VLCD_MODE" address="0x01cdfe02" entry="false"/>
+    <symbol name="VICP_VLCD_QIN_ADDR" address="0x01cdfe04" entry="false"/>
+    <symbol name="VICP_VLCD_QOUT_ADDR" address="0x01cdfe06" entry="false"/>
+    <symbol name="VICP_VLCD_IQIN_ADDR" address="0x01cdfe08" entry="false"/>
+    <symbol name="VICP_VLCD_IQOUT_ADDR" address="0x01cdfe0a" entry="false"/>
+    <symbol name="VICP_VLCD_VLCDIN_ADDR" address="0x01cdfe0c" entry="false"/>
+    <symbol name="VICP_VLCD_VLCDOUT_ADDR" address="0x01cdfe0e" entry="false"/>
+    <symbol name="VICP_VLCD_DC_PRED0" address="0x01cdfe10" entry="false"/>
+    <symbol name="VICP_VLCD_DC_PRED1" address="0x01cdfe12" entry="false"/>
+    <symbol name="VICP_VLCD_DC_PRED2" address="0x01cdfe14" entry="false"/>
+    <symbol name="VICP_VLCD_DC_PRED3" address="0x01cdfe16" entry="false"/>
+    <symbol name="VICP_VLCD_DC_PRED4" address="0x01cdfe18" entry="false"/>
+    <symbol name="VICP_VLCD_DC_PRED5" address="0x01cdfe1a" entry="false"/>
+    <symbol name="VICP_VLCD_IDC_PRED0" address="0x01cdfe1c" entry="false"/>
+    <symbol name="VICP_VLCD_IDC_PRED1" address="0x01cdfe1e" entry="false"/>
+    <symbol name="VICP_VLCD_IDC_PRED2" address="0x01cdfe20" entry="false"/>
+    <symbol name="VICP_VLCD_IDC_PRED3" address="0x01cdfe22" entry="false"/>
+    <symbol name="VICP_VLCD_IDC_PRED4" address="0x01cdfe24" entry="false"/>
+    <symbol name="VICP_VLCD_IDC_PRED5" address="0x01cdfe26" entry="false"/>
+    <symbol name="VICP_VLCD_MPEG_INVQ" address="0x01cdfe28" entry="false"/>
+    <symbol name="VICP_VLCD_MPEG_Q" address="0x01cdfe2a" entry="false"/>
+    <symbol name="VICP_VLCD_MPEG_DELTA_Q" address="0x01cdfe2c" entry="false"/>
+    <symbol name="VICP_VLCD_MPEG_DELTA_IQ" address="0x01cdfe2e" entry="false"/>
+    <symbol name="VICP_VLCD_MPEG_THRED" address="0x01cdfe30" entry="false"/>
+    <symbol name="VICP_VLCD_MPEG_CBP" address="0x01cdfe32" entry="false"/>
+    <symbol name="VICP_VLCD_LUMA_VECTOR" address="0x01cdfe34" entry="false"/>
+    <symbol name="VICP_VLCD_HUFFTAB_DCY" address="0x01cdfe36" entry="false"/>
+    <symbol name="VICP_VLCD_HUFFTAB_DCUV" address="0x01cdfe38" entry="false"/>
+    <symbol name="VICP_VLCD_HUFFTAB_AC0" address="0x01cdfe3a" entry="false"/>
+    <symbol name="VICP_VLCD_HUFFTAB_AC1" address="0x01cdfe3c" entry="false"/>
+    <symbol name="VICP_VLCD_OFLEV_MAX0TAB" address="0x01cdfe3e" entry="false"/>
+    <symbol name="VICP_VLCD_OFLEV_MAX1TAB" address="0x01cdfe40" entry="false"/>
+    <symbol name="VICP_VLCD_CTLTAB_DCY" address="0x01cdfe42" entry="false"/>
+    <symbol name="VICP_VLCD_CTLTAB_DCUV" address="0x01cdfe44" entry="false"/>
+    <symbol name="VICP_VLCD_CTLTAB_AC0" address="0x01cdfe46" entry="false"/>
+    <symbol name="VICP_VLCD_CTLTAB_AC1" address="0x01cdfe48" entry="false"/>
+    <symbol name="VICP_VLCD_OFFSET_DCY" address="0x01cdfe4a" entry="false"/>
+    <symbol name="VICP_VLCD_OFFSET_DCUV" address="0x01cdfe4c" entry="false"/>
+    <symbol name="VICP_VLCD_OFFSET_AC0" address="0x01cdfe4e" entry="false"/>
+    <symbol name="VICP_VLCD_OFFSET_AC1" address="0x01cdfe50" entry="false"/>
+    <symbol name="VICP_VLCD_SYMTAB_DCY" address="0x01cdfe52" entry="false"/>
+    <symbol name="VICP_VLCD_SYMTAB_DCUV" address="0x01cdfe54" entry="false"/>
+    <symbol name="VICP_VLCD_SYMTAB_AC0" address="0x01cdfe56" entry="false"/>
+    <symbol name="VICP_VLCD_SYMTAB_AC1" address="0x01cdfe58" entry="false"/>
+    <symbol name="VICP_VLCD_CTL" address="0x01cdfe5a" entry="false"/>
+    <symbol name="VICP_VLCD_VLD_NRBIT_DC" address="0x01cdfe5c" entry="false"/>
+    <symbol name="VICP_VLCD_VLD_NRBIT_AC" address="0x01cdfe5e" entry="false"/>
+    <symbol name="VICP_VLCD_BITS_BPTR" address="0x01cdfe60" entry="false"/>
+    <symbol name="VICP_VLCD_BITS_WORD" address="0x01cdfe62" entry="false"/>
+    <symbol name="VICP_VLCD_BYTE_ALIGN" address="0x01cdfe64" entry="false"/>
+    <symbol name="VICP_VLCD_HEAD_ADDR" address="0x01cdfe66" entry="false"/>
+    <symbol name="VICP_VLCD_HEAD_NUM" address="0x01cdfe68" entry="false"/>
+    <symbol name="VICP_VLCD_QIQ_CONFIG0" address="0x01cdfe6a" entry="false"/>
+    <symbol name="VICP_VLCD_QIQ_CONFIG1" address="0x01cdfe6c" entry="false"/>
+    <symbol name="VICP_VLCD_QIQ_CONFIG2" address="0x01cdfe6e" entry="false"/>
+    <symbol name="VICP_VLCD_QIQ_CONFIG3" address="0x01cdfe70" entry="false"/>
+    <symbol name="VICP_VLCD_QIQ_CONFIG4" address="0x01cdfe72" entry="false"/>
+    <symbol name="VICP_VLCD_QIQ_CONFIG5" address="0x01cdfe74" entry="false"/>
+    <symbol name="VICP_VLCD_VLD_ERRCTL" address="0x01cdfe76" entry="false"/>
+    <symbol name="VICP_VLCD_VLD_ERRSTAT" address="0x01cdfe78" entry="false"/>
+    <symbol name="VICP_VLCD_RING_START" address="0x01cdfe7a" entry="false"/>
+    <symbol name="VICP_VLCD_RING_END" address="0x01cdfe7c" entry="false"/>
+    <symbol name="VICP_VLCD_CLKCTRL" address="0x01cdfe7e" entry="false"/>
+    <symbol name="VICP_VLCD_VLD_PREFIX_DC" address="0x01cdfe80" entry="false"/>
+    <symbol name="VICP_VLCD_VLD_PREFIX_AC" address="0x01cdfe82" entry="false"/>
+    <symbol name="VICP_VLCD_WMV9_CFG" address="0x01cdfe84" entry="false"/>
+    <symbol name="VICP_VLCD_FIRST_FRAME" address="0x01cdfe86" entry="false"/>
+    <symbol name="VICP_VLCD_H264_MODE" address="0x01cdfe88" entry="false"/>
+    <symbol name="VICP_VLCD_NRBITS_THRED" address="0x01cdfe8a" entry="false"/>
     <symbol name="VICP_SEQ_PID" address="0x01cdff00" entry="false"/>
     <symbol name="VICP_SEQ_CTRL" address="0x01cdff04" entry="false"/>
     <symbol name="VICP_SEQ_BOOT" address="0x01cdff08" entry="false"/>
